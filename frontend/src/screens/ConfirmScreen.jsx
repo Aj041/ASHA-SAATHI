@@ -1,0 +1,1302 @@
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
+import { extractVisit, saveVisit, getBeneficiaries } from '../api/client';
+import { PROPOSED_EXTRACT_RESPONSE } from '../api/contract';
+import { useLanguage } from '../hooks/useLanguage';
+import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
+import { READ_BACK_FIELDS, generateReadBackText } from '../config/readBack';
+import ClarificationPanel, { clearFieldBlocker } from '../features/clarification';
+import { searchBeneficiariesWithFallback } from '../config/nameMatching';
+import ErrorMessage from '../components/ErrorMessage';
+import { getDraft, saveDraft, clearDraft } from '../utils/draftStorage';
+
+/**
+ * Confirm Visit Screen (Route: /confirm)
+ *
+ * PROMPT 2.3 REQUIREMENTS (Tap-to-Edit Correction):
+ * 1. Tapping a field or pencil icon edits it in place, with save and cancel.
+ * 2. Edited fields marked "corrected by worker". Reviewing uncertain field clears its uncertain status in UI.
+ * 3. Draft architecture: { extracted, edited_values, reviewed_fields } so backend response is never overwritten.
+ * 4. Dynamic read-back text rebuilt after each edit from READ_BACK_FIELDS constant.
+ *
+ * PROMPT 2.4 REQUIREMENTS (Beneficiary Match and Selection):
+ * 1. Search using extracted beneficiary name. Show matches with name, village or ward, and last visit date.
+ * 2. Worker must select an existing record or tap "Create new beneficiary". Warning if matches exist. Never auto-merge.
+ * 3. Read name back (TTS plus visible text) and ask worker to confirm.
+ * 4. Handle no matches, search failure (retry), and missing name (worker must type one).
+ *
+ * PROMPT 2.5 REQUIREMENTS (Confirm and Save):
+ * 1. Show corrected values and read-back text. "Read aloud" button speaks with TTS; text always visible.
+ * 2. Save only after explicit "Confirm and save" tap. Cancel never saves.
+ * 3. Build followups only from confirmed date/instruction per contract. Send original transcript.
+ * 4. Data states: draft, saving, confirmed, failed-to-save. On failure keep draft in session, show message, offer retry.
+ * 5. On success: show success state with buttons to open beneficiary history and return to dashboard.
+ * 6. DO NOT: Save automatically or add fields not in contract.
+ */
+
+export default function ConfirmScreen() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { selectedLanguage, t } = useLanguage();
+  const { speak, cancel: cancelSpeech, isSpeaking } = useSpeechSynthesis();
+
+  // Retrieve payload from navigation state or draftStorage (Prompt 3.3)
+  const sessionDraft = useMemo(() => {
+    return getDraft();
+  }, []);
+
+  const originalTranscript =
+    location.state?.originalTranscript ||
+    sessionDraft?.originalTranscript ||
+    'Visited Sunita Devi today. ANC 3rd visit. Blood pressure 120/80. Gave IFA tablets and scheduled next visit on 5th December.';
+
+  const languageCode = location.state?.language || sessionDraft?.language || selectedLanguage.id;
+
+  // Extraction State
+  const [loading, setLoading] = useState(true);
+  const [extractionError, setExtractionError] = useState(null);
+  const [draftId, setDraftId] = useState(null);
+  const [isDemoMode, setIsDemoMode] = useState(true);
+  const [needsClarification, setNeedsClarification] = useState(false);
+  const [clarificationQuestions, setClarificationQuestions] = useState([]);
+  const [unresolvedFields, setUnresolvedFields] = useState([]);
+  const [warnings, setWarnings] = useState([]);
+
+  // Draft Data Architecture (Prompt 2.3): { extracted, edited_values, reviewed_fields }
+  const [extractedData, setExtractedData] = useState({});   // Immutable raw backend response
+  const [editedValues, setEditedValues] = useState({});       // { [fieldKey]: workerCorrectedValue }
+  const [reviewedFields, setReviewedFields] = useState({});   // { [fieldKey]: true }
+
+  // Screen UI State (Prompt 2.5: draft, saving, confirmed, failed-to-save)
+  const [dataState, setDataState] = useState('draft'); // 'draft' | 'saving' | 'confirmed' | 'failed-to-save'
+  const [saveError, setSaveError] = useState(null);
+  const [savedResult, setSavedResult] = useState(null);
+  const [editingFieldKey, setEditingFieldKey] = useState(null);
+  const [editInputValue, setEditInputValue] = useState('');
+
+  // 1. Authoritative Backend Extraction on Mount
+  const performExtraction = useCallback(async () => {
+    setLoading(true);
+    setExtractionError(null);
+    setSaveError(null);
+    try {
+      const response = await extractVisit(originalTranscript, languageCode);
+      if (response) {
+        setDraftId(response.draft_id || null);
+        setIsDemoMode(response.is_demo_mode !== undefined ? response.is_demo_mode : response.mode === 'demo');
+        setNeedsClarification(Boolean(response.needs_clarification));
+        setClarificationQuestions(response.clarification_questions || []);
+        setUnresolvedFields(response.unresolved_fields || []);
+        setWarnings(response.warnings || []);
+
+        if (response.fields) {
+          // Store in extractedData so original response is never overwritten
+          setExtractedData(response.fields);
+
+          // Restore previously edited values from sessionDraft if present, else empty
+          if (sessionDraft?.editedValues && Object.keys(sessionDraft.editedValues).length > 0) {
+            setEditedValues(sessionDraft.editedValues);
+            setReviewedFields(sessionDraft.reviewedFields || {});
+            if (sessionDraft.selectedBeneficiaryId) {
+              setSelectedBeneficiaryId(sessionDraft.selectedBeneficiaryId);
+            }
+            if (sessionDraft.isExplicitNewBeneficiary) {
+              setIsExplicitNewBeneficiary(true);
+            }
+            if (sessionDraft.isBeneficiaryConfirmed) {
+              setIsBeneficiaryConfirmed(true);
+            }
+          } else {
+            setEditedValues({});
+            setReviewedFields({});
+          }
+        }
+      }
+    } catch (err) {
+      // Service failure shows a clear message. Never fake a result in real mode.
+      setExtractionError(err.message || 'Service unavailable. Could not connect to backend extraction service.');
+      setExtractedData({});
+      setEditedValues({});
+      setReviewedFields({});
+    } finally {
+      setLoading(false);
+    }
+  }, [originalTranscript, languageCode, sessionDraft]);
+
+  useEffect(() => {
+    performExtraction();
+    return () => {
+      cancelSpeech();
+    };
+  }, [performExtraction, cancelSpeech]);
+
+  // Fallback to sample demo flow if requested by worker during service outage
+  const handleUseSampleFlow = () => {
+    setExtractionError(null);
+    setIsDemoMode(true);
+    setDraftId(PROPOSED_EXTRACT_RESPONSE.draft_id);
+    setExtractedData(PROPOSED_EXTRACT_RESPONSE.fields);
+    setEditedValues({});
+    setReviewedFields({});
+    setClarificationQuestions([]);
+    setUnresolvedFields([]);
+    setIsBeneficiaryConfirmed(false);
+    setSelectedBeneficiaryId(null);
+    setIsExplicitNewBeneficiary(false);
+  };
+
+  // 2. Computed Active Fields View Model (Merges extracted + editedValues + reviewedFields)
+  const activeFields = useMemo(() => {
+    const result = {};
+    const allKeys = [
+      'beneficiary_name',
+      'visit_type',
+      'visit_date',
+      'blood_pressure',
+      'maternal_weight',
+      'services_given',
+      'next_follow_up_date',
+    ];
+
+    allKeys.forEach((key) => {
+      const original = extractedData[key] || { value: null, status: 'missing' };
+      const hasBeenEdited = Object.prototype.hasOwnProperty.call(editedValues, key);
+      const isReviewed = Boolean(reviewedFields[key]);
+
+      if (hasBeenEdited) {
+        const val = editedValues[key];
+        const isValEmpty = val === null || val === undefined || val === '';
+        result[key] = {
+          value: isValEmpty ? null : val,
+          status: isValEmpty ? 'missing' : 'corrected',
+          isCorrected: true,
+          isReviewed: true,
+          originalValue: original.value,
+          originalStatus: original.status,
+        };
+      } else if (isReviewed && original.status === 'uncertain') {
+        result[key] = {
+          ...original,
+          status: 'stated',
+          isReviewed: true,
+        };
+      } else {
+        result[key] = {
+          ...original,
+          isReviewed,
+        };
+      }
+    });
+    return result;
+  }, [extractedData, editedValues, reviewedFields]);
+
+  // 3. Dynamic Read-Back Text (Prompt 2.3: Rebuilds after each edit from corrected values)
+  const currentReadBackText = useMemo(() => {
+    return generateReadBackText(activeFields, selectedLanguage.id);
+  }, [activeFields, selectedLanguage.id]);
+
+  // 4. Uncertain Fields Review Gating
+  const unreviewedUncertainFields = useMemo(() => {
+    return Object.keys(activeFields).filter((k) => {
+      const item = activeFields[k];
+      return item && item.status === 'uncertain' && !item.isReviewed;
+    });
+  }, [activeFields]);
+
+  // 5. Tap-to-edit Handlers (Save and Cancel)
+  const handleStartEdit = (key, currentValue) => {
+    setEditingFieldKey(key);
+    setEditInputValue(currentValue || '');
+  };
+
+  const handleSaveEdit = (key) => {
+    const trimmed = editInputValue.trim();
+    // Record in editedValues without mutating extractedData
+    setEditedValues((prev) => ({
+      ...prev,
+      [key]: trimmed || null,
+    }));
+
+    // Mark field as reviewed (clears uncertain blocker)
+    setReviewedFields((prev) => ({ ...prev, [key]: true }));
+
+    // Clear resolved blocker from unresolvedFields via isolated feature helper
+    setUnresolvedFields((prev) => clearFieldBlocker(prev, key));
+    setEditingFieldKey(null);
+  };
+
+  const handleCancelEdit = () => {
+    // Prompt 2.3: Cancelling an edit leaves the old value untouched
+    setEditingFieldKey(null);
+    setEditInputValue('');
+  };
+
+  // 6. Beneficiary Matching & Selection State (Prompt 2.4, Prompt 2.9)
+  const [matchingBeneficiaries, setMatchingBeneficiaries] = useState([]);
+  const [beneficiarySearchLoading, setBeneficiarySearchLoading] = useState(false);
+  const [beneficiarySearchError, setBeneficiarySearchError] = useState(null);
+  const [searchNote, setSearchNote] = useState(null);
+  const [hasSearchedBeneficiary, setHasSearchedBeneficiary] = useState(false);
+  const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState(null);
+  const [isExplicitNewBeneficiary, setIsExplicitNewBeneficiary] = useState(false);
+  const [isBeneficiaryConfirmed, setIsBeneficiaryConfirmed] = useState(false);
+  const [missingNameInput, setMissingNameInput] = useState('');
+
+  const currentBeneficiaryName = activeFields.beneficiary_name?.value;
+  const isNameMissing = !currentBeneficiaryName || activeFields.beneficiary_name?.status === 'missing';
+
+  // Selected Beneficiary Object
+  const selectedBeneficiary = useMemo(() => {
+    if (!selectedBeneficiaryId) return null;
+    return matchingBeneficiaries.find((b) => b.id === selectedBeneficiaryId) || null;
+  }, [selectedBeneficiaryId, matchingBeneficiaries]);
+
+  // Beneficiary Search Operation (Prompt 2.9: resilient search with postposition stripping and first-name fallback)
+  const lookupBeneficiaries = useCallback(async (name) => {
+    if (!name || typeof name !== 'string' || !name.trim()) {
+      setMatchingBeneficiaries([]);
+      setHasSearchedBeneficiary(false);
+      setBeneficiarySearchError(null);
+      setSearchNote(null);
+      setSelectedBeneficiaryId(null);
+      setIsExplicitNewBeneficiary(false);
+      setIsBeneficiaryConfirmed(false);
+      return;
+    }
+
+    setBeneficiarySearchLoading(true);
+    setBeneficiarySearchError(null);
+    setSearchNote(null);
+
+    try {
+      const { matches, note } = await searchBeneficiariesWithFallback(name.trim(), getBeneficiaries);
+      setMatchingBeneficiaries(matches);
+      setSearchNote(note);
+      setHasSearchedBeneficiary(true);
+
+      if (matches.length === 0) {
+        // No matches found -> Default to creating new beneficiary
+        setIsExplicitNewBeneficiary(true);
+        setSelectedBeneficiaryId(null);
+      } else {
+        // Similar records exist -> Worker must explicitly choose! Never choose or merge automatically.
+        setIsExplicitNewBeneficiary(false);
+        setSelectedBeneficiaryId(null);
+      }
+    } catch (err) {
+      setBeneficiarySearchError(
+        err.message || 'Could not connect to beneficiary search service. Please check backend connection.'
+      );
+      setMatchingBeneficiaries([]);
+      setHasSearchedBeneficiary(true);
+    } finally {
+      setBeneficiarySearchLoading(false);
+    }
+  }, []);
+
+  // Trigger search on mount and whenever beneficiary name changes
+  useEffect(() => {
+    if (!loading && !extractionError) {
+      if (currentBeneficiaryName && currentBeneficiaryName.trim()) {
+        lookupBeneficiaries(currentBeneficiaryName.trim());
+      } else {
+        setMatchingBeneficiaries([]);
+        setHasSearchedBeneficiary(false);
+        setBeneficiarySearchError(null);
+        setSelectedBeneficiaryId(null);
+        setIsExplicitNewBeneficiary(false);
+        setIsBeneficiaryConfirmed(false);
+      }
+    }
+  }, [currentBeneficiaryName, loading, extractionError, lookupBeneficiaries]);
+
+  // Spoken Beneficiary Name Read-Back (TTS)
+  const handleReadBeneficiaryName = () => {
+    if (isSpeaking) {
+      cancelSpeech();
+      return;
+    }
+    const name = currentBeneficiaryName || 'Unstated beneficiary';
+    let textToSpeak = '';
+    if (selectedBeneficiary) {
+      textToSpeak = `Beneficiary: ${selectedBeneficiary.name}, record ID ${selectedBeneficiary.id}, ${selectedBeneficiary.village_or_ward || selectedBeneficiary.village}. Please confirm if this is the correct person.`;
+    } else if (isExplicitNewBeneficiary) {
+      textToSpeak = `Beneficiary: ${name}, new beneficiary profile. Please confirm if this is the correct person.`;
+    } else if (matchingBeneficiaries.length > 0) {
+      textToSpeak = `Beneficiary: ${name}. Similar records exist in the database. Please select an existing profile or choose to create a new profile, then confirm.`;
+    } else {
+      textToSpeak = `Beneficiary: ${name}. Please confirm this beneficiary name.`;
+    }
+    speak(textToSpeak, selectedLanguage.synthesisCode);
+  };
+
+  // 7. TTS Read-Back Toggle
+  const handleToggleReadAloud = () => {
+    if (isSpeaking) {
+      cancelSpeech();
+    } else {
+      speak(currentReadBackText, selectedLanguage.synthesisCode);
+    }
+  };
+
+  // 8. Cancel & Delete Draft Actions (Prompt 3.3: visible Cancel and Delete controls)
+  const handleCancelDraft = () => {
+    cancelSpeech();
+    navigate('/');
+  };
+
+  const handleDeleteDraft = () => {
+    const confirmed = window.confirm(
+      'Are you sure you want to permanently delete this visit draft? All extracted and edited values will be discarded.'
+    );
+    if (confirmed) {
+      cancelSpeech();
+      clearDraft();
+      navigate('/');
+    }
+  };
+
+  // 9. Confirm & Save Record Action
+  const handleConfirmAndSave = async () => {
+    cancelSpeech();
+
+    // Guard 1: Beneficiary name required
+    if (isNameMissing) {
+      alert('Beneficiary name is missing. Please enter a beneficiary name before confirming.');
+      return;
+    }
+
+    // Guard 2: Beneficiary search error
+    if (beneficiarySearchError) {
+      alert('Please resolve the beneficiary lookup error or retry search before saving.');
+      return;
+    }
+
+    // Guard 3: Duplicate resolution required if matches exist
+    if (matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary) {
+      alert('Similar beneficiaries exist. Please select an existing beneficiary or choose "Create as New Beneficiary Profile" before saving.');
+      return;
+    }
+
+    // Guard 4: Worker beneficiary identity confirmation
+    if (!isBeneficiaryConfirmed) {
+      alert('Please verify and confirm the beneficiary identity using the confirmation checkbox below.');
+      return;
+    }
+
+    // Guard 5: Uncertain fields review
+    if (unreviewedUncertainFields.length > 0) {
+      alert(`Please review the marked uncertain field (${unreviewedUncertainFields[0]}) before saving.`);
+      return;
+    }
+
+    // Guard 6: Clarifications review
+    if (unresolvedFields.length > 0) {
+      alert(`Please resolve clarification items (${unresolvedFields.join(', ')}) before saving.`);
+      return;
+    }
+
+    setDataState('saving');
+    setSaveError(null);
+
+    const isNew = Boolean(isExplicitNewBeneficiary || !selectedBeneficiaryId);
+    const existingId = selectedBeneficiaryId ? parseInt(selectedBeneficiaryId, 10) : null;
+
+    const confirmedFields = {};
+    Object.keys(activeFields).forEach((k) => {
+      confirmedFields[k] = activeFields[k]?.value ?? null;
+    });
+
+    // Parse blood pressure into systolic & diastolic
+    let systolicBp = null;
+    let diastolicBp = null;
+    const bpString = confirmedFields.blood_pressure;
+    if (bpString && typeof bpString === 'string') {
+      const match = bpString.match(/(\d{2,3})\s*[\/byoverबटा]+\s*(\d{2,3})/i);
+      if (match) {
+        systolicBp = parseInt(match[1], 10);
+        diastolicBp = parseInt(match[2], 10);
+      }
+    }
+
+    // Parse weight into number
+    let weightKg = null;
+    const weightString = confirmedFields.maternal_weight;
+    if (weightString) {
+      const match = String(weightString).match(/(\d+(?:\.\d+)?)/);
+      if (match) {
+        weightKg = parseFloat(match[1]);
+      }
+    }
+
+    const servicesList = confirmedFields.services_given
+      ? String(confirmedFields.services_given).split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
+    const followupsList = confirmedFields.next_follow_up_date
+      ? [
+          {
+            due_date: confirmedFields.next_follow_up_date,
+            reason: confirmedFields.visit_type
+              ? `${confirmedFields.visit_type} follow-up`
+              : 'Scheduled routine follow-up',
+          },
+        ]
+      : [];
+
+    // Canonical payload matching Person 2's backend schema with draft_id safeguard
+    const visitPayload = {
+      ...(draftId ? { draft_id: draftId } : {}),
+      confirmed: true,
+      create_beneficiary: isNew,
+      visit: {
+        ...(existingId ? { beneficiary_id: existingId } : {}),
+        beneficiary_name: confirmedFields.beneficiary_name || 'Beneficiary',
+        age: confirmedFields.age ? parseInt(confirmedFields.age, 10) : (selectedBeneficiary?.age || null),
+        category:
+          confirmedFields.category ||
+          selectedBeneficiary?.category ||
+          null,
+        village: selectedBeneficiary?.village || selectedBeneficiary?.village_or_ward || confirmedFields.village || 'Rampur Village',
+        visit_date: confirmedFields.visit_date || new Date().toISOString().split('T')[0],
+        language: languageCode || 'en-IN',
+        transcript: originalTranscript,
+        observations: {
+          systolic_bp: systolicBp,
+          diastolic_bp: diastolicBp,
+          weight_kg: weightKg,
+          temperature_celsius: null,
+          pregnancy_month: null,
+          vaccination_status: null,
+        },
+        services: servicesList,
+        notes: null,
+        followups: followupsList,
+        unresolved_fields: unresolvedFields,
+      },
+    };
+
+    try {
+      const result = await saveVisit(visitPayload);
+      setDataState('confirmed');
+      setSavedResult(result);
+      clearDraft();
+    } catch (err) {
+      setDataState('failed-to-save');
+      setSaveError(err.message || 'Failed to save visit record. Please retry.');
+      // Keep draft preserved in session storage on failure so it survives reload/retry (Prompt 3.3)
+      saveDraft({
+        originalTranscript,
+        language: languageCode,
+        draftId,
+        extractedData,
+        editedValues,
+        reviewedFields,
+        selectedBeneficiaryId,
+        isExplicitNewBeneficiary,
+        isBeneficiaryConfirmed: true,
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-4 pb-8">
+      {/* 1. Screen Header & Demo Mode Label */}
+      <div className="flex items-center justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-900">{t('confirm_title')}</h2>
+            {isDemoMode && (
+              <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
+                DEMO MODE
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 mt-1">
+            <span
+              className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider border shadow-2xs ${
+                dataState === 'confirmed'
+                  ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                  : dataState === 'saving'
+                  ? 'bg-blue-100 text-blue-900 border-blue-300 animate-pulse'
+                  : dataState === 'failed-to-save'
+                  ? 'bg-red-100 text-red-900 border-red-300'
+                  : 'bg-amber-100 text-amber-900 border-amber-300'
+              }`}
+            >
+              {dataState === 'confirmed'
+                ? '✅ Confirmed & Saved'
+                : dataState === 'saving'
+                ? '⏳ Saving...'
+                : dataState === 'failed-to-save'
+                ? '❌ Failed to Save (Draft Preserved)'
+                : '📝 Draft (Reviewing)'}
+            </span>
+            <p className="text-[11px] text-slate-500">{t('confirm_subtitle')}</p>
+          </div>
+        </div>
+        <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
+          /confirm
+        </span>
+      </div>
+
+      {/* Confirmed Success State View (Prompt 2.5) */}
+      {dataState === 'confirmed' && savedResult && (
+        <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-5 text-xs text-emerald-950 space-y-4 shadow-sm animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-full bg-emerald-600 text-white flex items-center justify-center text-2xl font-bold shadow-xs">
+              ✓
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-emerald-950">Visit Record Confirmed &amp; Saved!</h3>
+              <p className="text-xs text-emerald-800">
+                Official health record committed to SQLite database with verified values.
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white p-4 rounded-xl border border-emerald-200 space-y-2 text-xs shadow-xs">
+            <div className="flex justify-between items-center py-1.5 border-b border-slate-100">
+              <span className="text-slate-500 font-medium">Beneficiary:</span>
+              <span className="font-bold text-slate-900 text-sm">
+                {savedResult.visit?.beneficiary_name || currentBeneficiaryName}{' '}
+                <span className="text-xs text-slate-500 font-normal">(#{savedResult.beneficiary_id})</span>
+              </span>
+            </div>
+            <div className="flex justify-between items-center py-1.5 border-b border-slate-100">
+              <span className="text-slate-500 font-medium">Visit Date:</span>
+              <span className="font-semibold text-slate-800">{savedResult.visit?.visit_date}</span>
+            </div>
+            <div className="flex justify-between items-center py-1.5 border-b border-slate-100">
+              <span className="text-slate-500 font-medium">Village:</span>
+              <span className="font-semibold text-slate-800">{savedResult.visit?.village || 'Rampur Village'}</span>
+            </div>
+            <div className="flex justify-between items-center py-1.5">
+              <span className="text-slate-500 font-medium">Follow-up Created:</span>
+              <span className="font-semibold text-emerald-800">
+                {savedResult.followups && savedResult.followups.length > 0
+                  ? `Due ${savedResult.followups[0].due_date} (${savedResult.followups[0].reason})`
+                  : 'No upcoming follow-up scheduled'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() =>
+                navigate(`/beneficiary/${savedResult.beneficiary_id}`, {
+                  state: { savedVisit: savedResult, message: 'Visit record saved successfully.' },
+                })
+              }
+              className="w-full flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-3 px-4 rounded-xl text-xs shadow-xs transition-colors"
+            >
+              <span>👤 View Beneficiary Profile &amp; History →</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="w-full flex items-center justify-center gap-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold py-3 px-4 rounded-xl text-xs transition-colors"
+            >
+              <span>🏠 Return to Dashboard (View Today's Follow-ups)</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 2. Mandatory Human Verification Notice */}
+      <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-950 flex gap-2.5 items-start shadow-sm">
+        <span className="text-base leading-none">⚠️</span>
+        <div>
+          <p className="font-bold">Worker Confirmation Required</p>
+          <p className="text-[11px] text-amber-900 mt-0.5 leading-relaxed">
+            Worker confirmation required: AI extraction is an initial draft. Always verify values before saving.
+          </p>
+        </div>
+      </div>
+
+      {/* 3. Original Transcript Reference */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
+        <div className="flex items-center justify-between text-slate-500 font-semibold text-[11px]">
+          <span>Original Spoken Transcript (Authoritative):</span>
+          <span className="text-[10px] bg-slate-200 px-1.5 py-0.5 rounded text-slate-700">Verbatim</span>
+        </div>
+        <p className="text-slate-800 italic bg-white p-2 rounded border border-slate-200 font-sans leading-relaxed">
+          "{originalTranscript}"
+        </p>
+      </div>
+
+      {/* 4. Extraction Error State (Prompt 3.3) */}
+      {extractionError && (
+        <div className="space-y-3">
+          <ErrorMessage
+            title="Extraction Service Unavailable"
+            message={extractionError}
+            onRetry={performExtraction}
+            retryLabel="🔄 Retry Extraction"
+            onFallback={() => navigate('/record', { state: { originalTranscript } })}
+            fallbackLabel="✏️ Edit / Type Transcript"
+            isServerDown={
+              extractionError.toLowerCase().includes('unavailable') ||
+              extractionError.toLowerCase().includes('connect')
+            }
+          />
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={handleUseSampleFlow}
+              className="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-semibold px-3 py-1.5 rounded-lg text-xs"
+            >
+              🧪 Use Sample Flow (Demo Mode)
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* 5. Isolated Clarification Panel */}
+      {!extractionError && (
+        <ClarificationPanel
+          clarificationQuestions={clarificationQuestions}
+          unresolvedFields={unresolvedFields}
+          warnings={warnings}
+          needsClarification={needsClarification}
+        />
+      )}
+
+      {/* 6. Uncertain Field Review Blocker Alert */}
+      {!extractionError && unreviewedUncertainFields.length > 0 && (
+        <div className="bg-amber-100 border-2 border-amber-400 rounded-xl p-3 text-xs text-amber-950 flex items-center justify-between shadow-xs">
+          <div className="flex items-center gap-2">
+            <span className="text-base">⚠️</span>
+            <div>
+              <p className="font-bold">Review Required for Uncertain Field</p>
+              <p className="text-[11px] text-amber-900 mt-0.5">
+                The field <strong className="underline">{unreviewedUncertainFields.join(', ')}</strong> is marked uncertain. Please tap and verify it below before saving.
+              </p>
+            </div>
+          </div>
+          <span className="text-[10px] bg-amber-300 text-amber-950 font-bold px-2 py-1 rounded uppercase tracking-wider shrink-0">
+            Action Required
+          </span>
+        </div>
+      )}
+
+      {/* 7. Beneficiary Match, Selection & Worker Confirmation (Prompt 2.4) */}
+      {!extractionError && !loading && (
+        <div className="bg-white border-2 border-indigo-200 rounded-2xl p-4 text-xs space-y-3.5 shadow-xs">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-indigo-950 flex items-center gap-2 text-sm">
+              <span>👥</span> Beneficiary Match & Selection
+            </span>
+            <span className="text-[10px] bg-indigo-100 text-indigo-900 border border-indigo-300 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
+              Prompt 2.4
+            </span>
+          </div>
+
+          {/* 7a. Missing Name Handling */}
+          {isNameMissing && (
+            <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 text-xs space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-amber-950 flex items-center gap-1.5">
+                  <span>⚠️</span> Beneficiary Name Missing
+                </span>
+                <span className="text-[10px] bg-amber-200 text-amber-900 px-2 py-0.5 rounded font-bold uppercase">
+                  Action Required
+                </span>
+              </div>
+              <p className="text-[11px] text-amber-900 leading-relaxed">
+                Beneficiary name was not mentioned in the audio transcript. Please type a name to search existing database records or create a new profile:
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={missingNameInput}
+                  onChange={(e) => setMissingNameInput(e.target.value)}
+                  placeholder="Type beneficiary name (e.g. Sunita Devi)..."
+                  className="flex-1 p-2 text-xs border border-amber-400 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-amber-500 font-sans"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (missingNameInput.trim()) {
+                      handleSaveEdit('beneficiary_name', missingNameInput.trim());
+                      setMissingNameInput('');
+                    }
+                  }}
+                  disabled={!missingNameInput.trim()}
+                  className="px-3.5 py-1.5 bg-amber-800 hover:bg-amber-900 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition-colors shadow-xs"
+                >
+                  Set Name & Search
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 7b. Beneficiary Search Loading State */}
+          {beneficiarySearchLoading && (
+            <div className="p-3 bg-indigo-50/60 rounded-xl flex items-center gap-2.5 text-indigo-900 text-xs">
+              <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+              <span>Searching database for matching beneficiaries with name "<strong>{currentBeneficiaryName}</strong>"...</span>
+            </div>
+          )}
+
+          {/* 7c. Beneficiary Search Failure & Retry State */}
+          {beneficiarySearchError && (
+            <div className="bg-red-50 border-2 border-red-300 rounded-xl p-3.5 text-xs text-red-900 space-y-2 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold flex items-center gap-1.5">
+                  <span>❌</span> Beneficiary Lookup Failed
+                </span>
+                <span className="text-[10px] bg-red-200 text-red-900 px-2 py-0.5 rounded font-bold">
+                  Service Error
+                </span>
+              </div>
+              <p className="text-[11px] text-red-700 leading-relaxed">{beneficiarySearchError}</p>
+              <button
+                type="button"
+                onClick={() => lookupBeneficiaries(currentBeneficiaryName)}
+                className="px-3.5 py-1.5 bg-red-700 hover:bg-red-800 text-white font-bold rounded-lg text-xs transition-colors shadow-xs"
+              >
+                🔄 Retry Beneficiary Search
+              </button>
+            </div>
+          )}
+
+          {/* 7d. Similar Records Found - Worker Choice (Select Existing vs Create New) */}
+          {!beneficiarySearchLoading && !beneficiarySearchError && matchingBeneficiaries.length > 0 && (
+            <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3.5 space-y-2.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-indigo-950 flex items-center gap-1.5">
+                  <span>⚠️</span> Similar Records Exist in Database
+                </span>
+                <span className="text-[10px] bg-amber-200 text-amber-950 px-2 py-0.5 rounded font-bold uppercase tracking-wider">
+                  Worker Selection Required
+                </span>
+              </div>
+              {searchNote && (
+                <div className="text-[11px] bg-blue-100/80 border border-blue-300 text-blue-900 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 font-semibold">
+                  <span>🔍</span>
+                  <span>{searchNote}</span>
+                </div>
+              )}
+              <p className="text-[11px] text-indigo-900 leading-relaxed">
+                Found {matchingBeneficiaries.length} matching profile(s). Select an existing person or explicitly choose "Create as New Beneficiary Profile". Records are never merged automatically.
+              </p>
+
+              <div className="space-y-2 pt-1">
+                {matchingBeneficiaries.map((b) => (
+                  <label
+                    key={b.id}
+                    className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      selectedBeneficiaryId === b.id
+                        ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm'
+                        : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100/70'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="radio"
+                        name="beneficiary_selection"
+                        checked={selectedBeneficiaryId === b.id}
+                        onChange={() => {
+                          setSelectedBeneficiaryId(b.id);
+                          setIsExplicitNewBeneficiary(false);
+                          setIsBeneficiaryConfirmed(false);
+                        }}
+                        className="accent-indigo-600 w-4 h-4"
+                      />
+                      <div>
+                        <p className="font-bold text-xs">{b.name} <span className={selectedBeneficiaryId === b.id ? 'text-indigo-200' : 'text-slate-500'}>(#{b.id})</span></p>
+                        <p className={`text-[10px] mt-0.5 ${selectedBeneficiaryId === b.id ? 'text-indigo-100' : 'text-slate-500'}`}>
+                          Village: {b.village_or_ward || b.village} • Last visit: {b.last_visit_date || 'None recorded'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
+                      selectedBeneficiaryId === b.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                    }`}>
+                      Use Existing
+                    </span>
+                  </label>
+                ))}
+
+                {/* Explicit Option: Create New Beneficiary */}
+                <label
+                  className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                    isExplicitNewBeneficiary
+                      ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm'
+                      : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100/70'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="radio"
+                      name="beneficiary_selection"
+                      checked={isExplicitNewBeneficiary}
+                      onChange={() => {
+                        setIsExplicitNewBeneficiary(true);
+                        setSelectedBeneficiaryId(null);
+                        setIsBeneficiaryConfirmed(false);
+                      }}
+                      className="accent-indigo-600 w-4 h-4"
+                    />
+                    <div>
+                      <p className="font-bold text-xs">➕ Create as New Beneficiary Profile</p>
+                      <p className={`text-[10px] mt-0.5 ${isExplicitNewBeneficiary ? 'text-indigo-100' : 'text-slate-500'}`}>
+                        Do not link to any existing record; register a fresh profile for "{currentBeneficiaryName}"
+                      </p>
+                    </div>
+                  </div>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
+                    isExplicitNewBeneficiary ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                  }`}>
+                    New Record
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* 7e. No Matches Found State */}
+          {!beneficiarySearchLoading && !beneficiarySearchError && hasSearchedBeneficiary && matchingBeneficiaries.length === 0 && currentBeneficiaryName && (
+            <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 text-xs space-y-1 shadow-xs">
+              <div className="flex items-center justify-between text-emerald-950 font-bold">
+                <span className="flex items-center gap-1.5">
+                  <span>✓</span> No Prior Records Found
+                </span>
+                <span className="text-[10px] bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded font-bold uppercase tracking-wider">
+                  New Beneficiary
+                </span>
+              </div>
+              <p className="text-[11px] text-emerald-900">
+                No existing database records match "<strong>{currentBeneficiaryName}</strong>". This visit will register a new beneficiary upon saving.
+              </p>
+            </div>
+          )}
+
+          {/* 7f. Read-Back & Worker Confirmation (Visible + TTS Audio) */}
+          {!isNameMissing && !beneficiarySearchLoading && (selectedBeneficiaryId || isExplicitNewBeneficiary || matchingBeneficiaries.length === 0) && (
+            <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 text-xs space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-indigo-950 text-[11px] uppercase tracking-wider">
+                  Beneficiary Identity Confirmation
+                </span>
+                <button
+                  type="button"
+                  onClick={handleReadBeneficiaryName}
+                  className="flex items-center gap-1 text-[11px] bg-indigo-700 hover:bg-indigo-800 text-white font-bold px-2.5 py-1 rounded-lg transition-colors shadow-xs"
+                >
+                  <span>{isSpeaking ? '⏹️ Stop' : '🔊 Read Name Aloud'}</span>
+                </button>
+              </div>
+
+              <div className="bg-white p-2.5 rounded-lg border border-indigo-200 text-xs text-slate-800 space-y-0.5">
+                <p>
+                  <span className="font-semibold text-slate-600">Beneficiary:</span>{' '}
+                  <strong className="text-slate-900">{selectedBeneficiary ? selectedBeneficiary.name : currentBeneficiaryName}</strong>
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  <span className="font-semibold text-slate-600">Resolution:</span>{' '}
+                  {selectedBeneficiary
+                    ? `Linked to existing profile #${selectedBeneficiary.id} (${selectedBeneficiary.village_or_ward || selectedBeneficiary.village})`
+                    : 'Registering as a new beneficiary profile in database'}
+                </p>
+              </div>
+
+              <label className="flex items-start gap-2 cursor-pointer pt-0.5">
+                <input
+                  type="checkbox"
+                  checked={isBeneficiaryConfirmed}
+                  onChange={(e) => setIsBeneficiaryConfirmed(e.target.checked)}
+                  className="w-4 h-4 text-indigo-600 rounded border-indigo-300 focus:ring-indigo-500 mt-0.5 cursor-pointer"
+                />
+                <span className="text-[11px] font-semibold text-indigo-950 leading-relaxed select-none">
+                  Worker Confirmation: I confirm that this visit record belongs to {selectedBeneficiary ? `${selectedBeneficiary.name} (#${selectedBeneficiary.id})` : `${currentBeneficiaryName} (New Profile)`}.
+                </span>
+              </label>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 8. Extracted Fields Card with Status Badges and Tap-to-Edit */}
+      {!extractionError && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-sm">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              {t('proposed_fields')} (Tap Row to Correct)
+            </h3>
+            <span className="text-[10px] text-slate-500 font-medium">Tap to edit</span>
+          </div>
+
+          {loading ? (
+            <div className="py-8 text-center text-xs text-slate-500 space-y-2">
+              <div className="w-6 h-6 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
+              <p>Extracting structured visit draft from transcript...</p>
+            </div>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {/* Beneficiary Name */}
+              <FieldRow
+                fieldKey="beneficiary_name"
+                label="Beneficiary Name"
+                fieldData={activeFields.beneficiary_name}
+                inputType="text"
+                placeholder="e.g. Sunita Devi"
+                isEditing={editingFieldKey === 'beneficiary_name'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Visit Type */}
+              <FieldRow
+                fieldKey="visit_type"
+                label="Visit Type"
+                fieldData={activeFields.visit_type}
+                inputType="text"
+                placeholder="e.g. ANC (Pregnant), PNC, Immunization"
+                isEditing={editingFieldKey === 'visit_type'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Visit Date (Date input) */}
+              <FieldRow
+                fieldKey="visit_date"
+                label="Visit Date"
+                fieldData={activeFields.visit_date}
+                inputType="date"
+                placeholder="YYYY-MM-DD"
+                isEditing={editingFieldKey === 'visit_date'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Blood Pressure */}
+              <FieldRow
+                fieldKey="blood_pressure"
+                label="Blood Pressure (BP)"
+                fieldData={activeFields.blood_pressure}
+                inputType="text"
+                placeholder="e.g. 120/80"
+                isEditing={editingFieldKey === 'blood_pressure'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Maternal Weight */}
+              <FieldRow
+                fieldKey="maternal_weight"
+                label="Maternal Weight"
+                fieldData={activeFields.maternal_weight}
+                inputType="text"
+                placeholder="e.g. 54 kg"
+                isEditing={editingFieldKey === 'maternal_weight'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Services Given */}
+              <FieldRow
+                fieldKey="services_given"
+                label="Services & Supplies"
+                fieldData={activeFields.services_given}
+                inputType="text"
+                placeholder="e.g. IFA tablets, Nutrition counselling"
+                isEditing={editingFieldKey === 'services_given'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Next Follow-up Date (Date input) */}
+              <FieldRow
+                fieldKey="next_follow_up_date"
+                label="Next Follow-up Date"
+                fieldData={activeFields.next_follow_up_date}
+                inputType="date"
+                placeholder="YYYY-MM-DD"
+                isEditing={editingFieldKey === 'next_follow_up_date'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+            </div>
+          )}
+
+          {/* 9. Spoken Read-Back Section (Regenerates after each edit) */}
+          <div className="mt-4 pt-3 border-t border-slate-100 bg-emerald-50/60 rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                <span>🔊</span> Spoken Confirmation Read-Back:
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleReadAloud}
+                className={`text-xs px-3 py-1 rounded-lg font-semibold shadow-sm transition-colors ${
+                  isSpeaking
+                    ? 'bg-red-600 text-white animate-pulse'
+                    : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                }`}
+              >
+                {isSpeaking ? '⏹️ Stop Speaking' : '🔊 Read Aloud'}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-700 italic bg-white p-2.5 rounded-lg border border-emerald-200 leading-relaxed font-sans">
+              "{currentReadBackText}"
+            </p>
+            <p className="text-[10px] text-slate-500">
+              * Read-back regenerates automatically whenever you correct any measurement or field.
+            </p>
+          </div>
+
+          {/* 9b. Save Failure Card with Preserved Draft (Prompt 2.5, Prompt 3.3) */}
+          {dataState === 'failed-to-save' && (
+            <div className="space-y-2 animate-fadeIn">
+              <ErrorMessage
+                title="Save Failed (State: failed-to-save)"
+                message={saveError || 'Connection to health record backend failed.'}
+                onRetry={handleConfirmAndSave}
+                retryLabel="🔄 Retry Save"
+                isServerDown={
+                  Boolean(saveError) &&
+                  (saveError.toLowerCase().includes('unavailable') ||
+                   saveError.toLowerCase().includes('connect') ||
+                   saveError.toLowerCase().includes('network'))
+                }
+              />
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={performExtraction}
+                  className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-xs"
+                  title="Requests a fresh draft session from backend"
+                >
+                  🔄 Re-extract Fresh Draft
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 10. Action Buttons (Prompt 2.5 & 3.3: Gated by review, beneficiary selection, visible Cancel & Delete) */}
+          <div className="pt-2 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={handleConfirmAndSave}
+              disabled={
+                loading ||
+                dataState === 'saving' ||
+                isNameMissing ||
+                beneficiarySearchLoading ||
+                Boolean(beneficiarySearchError) ||
+                (matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary) ||
+                !isBeneficiaryConfirmed ||
+                unreviewedUncertainFields.length > 0 ||
+                unresolvedFields.length > 0
+              }
+              className={`w-full flex items-center justify-center font-bold py-3 px-4 rounded-xl text-xs min-h-[48px] shadow-sm transition-colors ${
+                dataState === 'saving'
+                  ? 'bg-blue-600 text-white cursor-wait opacity-80'
+                  : dataState === 'failed-to-save'
+                  ? 'bg-red-700 hover:bg-red-800 text-white cursor-pointer'
+                  : isNameMissing
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                  : beneficiarySearchError
+                  ? 'bg-red-600 hover:bg-red-700 text-white cursor-pointer'
+                  : matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary
+                  ? 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                  : !isBeneficiaryConfirmed
+                  ? 'bg-indigo-700 hover:bg-indigo-800 text-white cursor-pointer'
+                  : unreviewedUncertainFields.length > 0
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                  : 'bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-40 disabled:cursor-not-allowed'
+              }`}
+            >
+              {dataState === 'saving'
+                ? '⏳ Saving Confirmed Visit Record to Database...'
+                : dataState === 'failed-to-save'
+                ? '🔄 Retry Save Record'
+                : isNameMissing
+                ? '⚠️ Enter Beneficiary Name Above Before Saving'
+                : beneficiarySearchError
+                ? '❌ Resolve Beneficiary Search Error Before Saving'
+                : matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary
+                ? '👥 Select Existing Beneficiary or Create New Above'
+                : !isBeneficiaryConfirmed
+                ? '☑️ Confirm Beneficiary Identity Above Before Saving'
+                : unreviewedUncertainFields.length > 0
+                ? `⚠️ Review Uncertain Field (${unreviewedUncertainFields[0]}) Before Saving`
+                : t('btn_confirm_save')}
+            </button>
+
+            {/* Cancel & Delete Draft Controls (Prompt 3.3) */}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleCancelDraft}
+                disabled={dataState === 'saving'}
+                className="flex-1 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[42px]"
+              >
+                Cancel (Keep Draft)
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteDraft}
+                disabled={dataState === 'saving'}
+                className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[42px]"
+                title="Permanently discard and delete this draft"
+              >
+                🗑️ Delete Draft
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * FieldRow Component with Inline Tap-to-Edit
+ * PROMPT 2.3 REQUIREMENTS:
+ * - Marked "corrected by worker" when edited.
+ * - Reviewing an uncertain field clears its uncertain status in UI state.
+ * - Missing values are shown as 'Not stated'; never 0 or a fabricated guess.
+ * - Cancelling leaves the old value untouched.
+ */
+function FieldRow({
+  fieldKey,
+  label,
+  fieldData,
+  inputType = 'text',
+  placeholder = '',
+  isEditing,
+  editValue,
+  onStartEdit,
+  onChangeEdit,
+  onSaveEdit,
+  onCancelEdit,
+}) {
+  const value = fieldData?.value;
+  const status = fieldData?.status || (value ? 'stated' : 'missing');
+  const isCorrected = fieldData?.isCorrected || status === 'corrected';
+  const isMissing = status === 'missing' || value === null || value === undefined || value === '';
+  const isUncertain = status === 'uncertain';
+  const originalValue = fieldData?.originalValue;
+
+  if (isEditing) {
+    return (
+      <div className="p-3 bg-emerald-50 border-2 border-emerald-400 rounded-xl space-y-2.5 animate-fadeIn">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-bold text-emerald-950">{label}:</label>
+          <span className="text-[10px] bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded font-bold uppercase tracking-wider">
+            Editing
+          </span>
+        </div>
+        <input
+          type={inputType}
+          value={editValue}
+          onChange={(e) => onChangeEdit(e.target.value)}
+          placeholder={placeholder || `Enter ${label.toLowerCase()}...`}
+          autoFocus
+          className="w-full text-xs p-2.5 border border-emerald-400 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 font-sans shadow-xs"
+        />
+        <div className="flex gap-2 justify-end pt-1">
+          <button
+            type="button"
+            onClick={onCancelEdit}
+            className="px-3 py-1.5 text-xs bg-slate-200 hover:bg-slate-300 rounded-lg text-slate-700 font-medium transition-colors"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => onSaveEdit(fieldKey)}
+            className="px-3.5 py-1.5 text-xs bg-emerald-700 hover:bg-emerald-800 rounded-lg text-white font-bold transition-colors shadow-xs"
+          >
+            Update Field
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      onClick={() => onStartEdit(fieldKey, value)}
+      className={`p-2.5 rounded-lg flex justify-between items-center cursor-pointer transition-colors group border ${
+        isCorrected
+          ? 'bg-blue-50/70 hover:bg-blue-100/70 border-blue-200'
+          : isUncertain
+          ? 'bg-amber-50/80 hover:bg-amber-100/80 border-amber-300'
+          : 'bg-slate-50 hover:bg-slate-100 border-transparent'
+      }`}
+      title="Tap to review or edit this field"
+    >
+      <div className="flex items-center gap-1.5">
+        <span className="text-slate-600 font-medium">{label}:</span>
+        <span className="opacity-0 group-hover:opacity-100 text-slate-400 text-[10px] transition-opacity">
+          ✏️
+        </span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        <div className="text-right">
+          {isMissing ? (
+            <span className="italic text-slate-400 text-[11px] bg-slate-200/60 px-2 py-0.5 rounded">
+              Not stated
+            </span>
+          ) : (
+            <span className="font-semibold text-slate-800 text-xs">
+              {value}
+            </span>
+          )}
+
+          {isCorrected && originalValue !== undefined && originalValue !== value && (
+            <p className="text-[10px] text-slate-400 italic">
+              Original: {originalValue || 'Not stated'}
+            </p>
+          )}
+        </div>
+
+        {/* Status Badge */}
+        <span
+          className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider ${
+            isCorrected
+              ? 'bg-blue-100 text-blue-900 border border-blue-300'
+              : status === 'stated'
+              ? 'bg-emerald-100 text-emerald-800'
+              : status === 'uncertain'
+              ? 'bg-amber-200 text-amber-900 border border-amber-400'
+              : 'bg-slate-200 text-slate-600'
+          }`}
+        >
+          {isCorrected
+            ? '✏️ Corrected by worker'
+            : status === 'uncertain'
+            ? '⚠️ uncertain'
+            : status}
+        </span>
+      </div>
+    </div>
+  );
+}
