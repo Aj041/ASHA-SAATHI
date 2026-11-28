@@ -5,6 +5,7 @@ import { useLanguage } from '../hooks/useLanguage';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import LanguageSelector from '../components/LanguageSelector';
 import { selectBriefingText } from '../utils/briefing';
+import { getDraft, clearDraft, hasActiveDraft } from '../utils/draftStorage';
 
 /**
  * Dashboard Screen (FR-01, FR-12, Prompts 1.3 & 1.4, Prompt 2.6, Prompt 2.7)
@@ -38,6 +39,9 @@ export default function DashboardScreen() {
   const [beneficiaries, setBeneficiaries] = useState([]);
   const [loadingBeneficiaries, setLoadingBeneficiaries] = useState(true);
   const [beneficiariesError, setBeneficiariesError] = useState(null);
+
+  // Active in-progress draft state (Prompt 3.3)
+  const [activeDraft, setActiveDraft] = useState(null);
 
   // Fetch follow-ups (Supports today's due_date or pending)
   const loadFollowups = useCallback(async () => {
@@ -92,11 +96,31 @@ export default function DashboardScreen() {
     }
   }, [t]);
 
-  // Load both on mount
+  // Load on mount: followups, beneficiaries, and check for active draft (Prompt 3.3)
   useEffect(() => {
     loadFollowups();
     loadBeneficiaries();
+    if (hasActiveDraft()) {
+      setActiveDraft(getDraft());
+    } else {
+      setActiveDraft(null);
+    }
   }, [loadFollowups, loadBeneficiaries]);
+
+  // Handle resume in-progress draft (Prompt 3.3)
+  const handleResumeDraft = () => {
+    if (activeDraft) {
+      navigate('/confirm', { state: activeDraft });
+    }
+  };
+
+  // Handle discard draft (Prompt 3.3)
+  const handleDiscardDraft = () => {
+    if (window.confirm('Are you sure you want to discard this in-progress visit draft? All unconfirmed data will be deleted.')) {
+      clearDraft();
+      setActiveDraft(null);
+    }
+  };
 
   // Handle "Read follow-ups aloud" (Prompt 2.7: Authoritative GET /api/briefing)
   const handleReadAloud = async () => {
@@ -174,6 +198,44 @@ export default function DashboardScreen() {
           <span className="text-sm font-extrabold">{t('btn_record_visit')}</span>
         </Link>
       </div>
+
+      {/* Resume In-Progress Draft Banner (Prompt 3.3) */}
+      {activeDraft && (
+        <div className="bg-amber-50 border-2 border-amber-300 rounded-2xl p-4 shadow-sm space-y-2.5 text-xs text-amber-950 animate-fadeIn">
+          <div className="flex items-center justify-between">
+            <span className="font-bold flex items-center gap-1.5 text-amber-900 text-xs">
+              <span>📝</span> In-Progress Visit Draft Found
+            </span>
+            <span className="text-[10px] bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded uppercase tracking-wider">
+              Draft Preserved
+            </span>
+          </div>
+
+          <p className="text-[11px] text-amber-900 line-clamp-2 italic">
+            "{activeDraft.originalTranscript || activeDraft.displayedTranscript || 'Structured household visit draft'}"
+          </p>
+
+          <div className="flex items-center gap-2 pt-1">
+            <button
+              type="button"
+              onClick={handleResumeDraft}
+              className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 px-3 rounded-xl transition-colors shadow-xs flex items-center justify-center gap-1.5 min-h-[42px]"
+            >
+              <span>Resume Draft</span>
+              <span>➡️</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleDiscardDraft}
+              className="bg-white hover:bg-red-50 text-red-700 border border-red-300 font-bold py-2.5 px-3 rounded-xl transition-colors min-h-[42px] flex items-center justify-center gap-1 text-xs"
+              title="Permanently discard this draft"
+            >
+              <span>🗑️</span>
+              <span>Discard</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. Language Selector Card */}
       <LanguageSelector variant="card" />

@@ -7,6 +7,8 @@ import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { READ_BACK_FIELDS, generateReadBackText } from '../config/readBack';
 import ClarificationPanel, { clearFieldBlocker } from '../features/clarification';
 import { searchBeneficiariesWithFallback } from '../config/nameMatching';
+import ErrorMessage from '../components/ErrorMessage';
+import { getDraft, saveDraft, clearDraft } from '../utils/draftStorage';
 
 /**
  * Confirm Visit Screen (Route: /confirm)
@@ -38,14 +40,9 @@ export default function ConfirmScreen() {
   const { selectedLanguage, t } = useLanguage();
   const { speak, cancel: cancelSpeech, isSpeaking } = useSpeechSynthesis();
 
-  // Retrieve payload from navigation state or sessionStorage
+  // Retrieve payload from navigation state or draftStorage (Prompt 3.3)
   const sessionDraft = useMemo(() => {
-    try {
-      const stored = sessionStorage.getItem('asha_saathi_draft_visit');
-      return stored ? JSON.parse(stored) : null;
-    } catch {
-      return null;
-    }
+    return getDraft();
   }, []);
 
   const originalTranscript =
@@ -342,15 +339,20 @@ export default function ConfirmScreen() {
     }
   };
 
-  // 8. Cancel Draft Action (A cancelled draft is never saved)
+  // 8. Cancel & Delete Draft Actions (Prompt 3.3: visible Cancel and Delete controls)
   const handleCancelDraft = () => {
+    cancelSpeech();
+    navigate('/');
+  };
+
+  const handleDeleteDraft = () => {
     const confirmed = window.confirm(
-      'Are you sure you want to cancel this visit draft? All extracted information will be discarded and never saved.'
+      'Are you sure you want to permanently delete this visit draft? All extracted and edited values will be discarded.'
     );
     if (confirmed) {
       cancelSpeech();
-      sessionStorage.removeItem('asha_saathi_draft_visit');
-      navigate('/record', { replace: true });
+      clearDraft();
+      navigate('/');
     }
   };
 
@@ -477,25 +479,22 @@ export default function ConfirmScreen() {
       const result = await saveVisit(visitPayload);
       setDataState('confirmed');
       setSavedResult(result);
-      sessionStorage.removeItem('asha_saathi_draft_visit');
+      clearDraft();
     } catch (err) {
       setDataState('failed-to-save');
       setSaveError(err.message || 'Failed to save visit record. Please retry.');
-      // Keep draft preserved in session storage on failure so it survives retry
-      sessionStorage.setItem(
-        'asha_saathi_draft_visit',
-        JSON.stringify({
-          originalTranscript,
-          language: languageCode,
-          draftId,
-          extractedData,
-          editedValues,
-          reviewedFields,
-          selectedBeneficiaryId,
-          isExplicitNewBeneficiary,
-          isBeneficiaryConfirmed: true,
-        })
-      );
+      // Keep draft preserved in session storage on failure so it survives reload/retry (Prompt 3.3)
+      saveDraft({
+        originalTranscript,
+        language: languageCode,
+        draftId,
+        extractedData,
+        editedValues,
+        reviewedFields,
+        selectedBeneficiaryId,
+        isExplicitNewBeneficiary,
+        isBeneficiaryConfirmed: true,
+      });
     }
   };
 
@@ -512,20 +511,28 @@ export default function ConfirmScreen() {
               </span>
             )}
           </div>
-          <p className="text-xs text-slate-500">
-            {t('confirm_subtitle')} • State:{' '}
+          <div className="flex items-center gap-2 mt-1">
             <span
-              className={`font-semibold ${
+              className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider border shadow-2xs ${
                 dataState === 'confirmed'
-                  ? 'text-emerald-700'
+                  ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                  : dataState === 'saving'
+                  ? 'bg-blue-100 text-blue-900 border-blue-300 animate-pulse'
                   : dataState === 'failed-to-save'
-                  ? 'text-red-600'
-                  : 'text-amber-700'
+                  ? 'bg-red-100 text-red-900 border-red-300'
+                  : 'bg-amber-100 text-amber-900 border-amber-300'
               }`}
             >
-              {dataState}
+              {dataState === 'confirmed'
+                ? '✅ Confirmed & Saved'
+                : dataState === 'saving'
+                ? '⏳ Saving...'
+                : dataState === 'failed-to-save'
+                ? '❌ Failed to Save (Draft Preserved)'
+                : '📝 Draft (Reviewing)'}
             </span>
-          </p>
+            <p className="text-[11px] text-slate-500">{t('confirm_subtitle')}</p>
+          </div>
         </div>
         <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
           /confirm
@@ -618,37 +625,28 @@ export default function ConfirmScreen() {
         </p>
       </div>
 
-      {/* 4. Extraction Error State */}
+      {/* 4. Extraction Error State (Prompt 3.3) */}
       {extractionError && (
-        <div className="bg-red-50 border-2 border-red-300 rounded-xl p-4 text-xs text-red-800 space-y-3 shadow-sm">
-          <div className="flex items-start gap-2">
-            <span className="text-lg">❌</span>
-            <div>
-              <p className="font-bold text-sm">Extraction Service Unavailable</p>
-              <p className="text-[11px] text-red-700 mt-0.5">{extractionError}</p>
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="button"
-              onClick={performExtraction}
-              className="bg-red-700 hover:bg-red-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs shadow-xs"
-            >
-              🔄 Retry Extraction
-            </button>
-            <button
-              type="button"
-              onClick={() => navigate('/record', { state: { originalTranscript } })}
-              className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold px-3 py-1.5 rounded-lg text-xs"
-            >
-              ✏️ Edit Transcript
-            </button>
+        <div className="space-y-3">
+          <ErrorMessage
+            title="Extraction Service Unavailable"
+            message={extractionError}
+            onRetry={performExtraction}
+            retryLabel="🔄 Retry Extraction"
+            onFallback={() => navigate('/record', { state: { originalTranscript } })}
+            fallbackLabel="✏️ Edit / Type Transcript"
+            isServerDown={
+              extractionError.toLowerCase().includes('unavailable') ||
+              extractionError.toLowerCase().includes('connect')
+            }
+          />
+          <div className="flex justify-end">
             <button
               type="button"
               onClick={handleUseSampleFlow}
               className="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-semibold px-3 py-1.5 rounded-lg text-xs"
             >
-              🧪 Use Sample Flow (Demo)
+              🧪 Use Sample Flow (Demo Mode)
             </button>
           </div>
         </div>
@@ -1070,28 +1068,22 @@ export default function ConfirmScreen() {
             </p>
           </div>
 
-          {/* Save Error State with Draft Recovery Action */}
-          {/* 9b. Save Failure Card with Preserved Draft (Prompt 2.5) */}
+          {/* 9b. Save Failure Card with Preserved Draft (Prompt 2.5, Prompt 3.3) */}
           {dataState === 'failed-to-save' && (
-            <div className="bg-red-50 border-2 border-red-300 rounded-xl p-4 text-xs text-red-900 space-y-2.5 shadow-sm animate-fadeIn">
-              <div className="flex items-start gap-2.5">
-                <span className="text-base">❌</span>
-                <div className="flex-1">
-                  <div className="flex items-center justify-between">
-                    <p className="font-bold text-red-950">Save Failed (State: failed-to-save)</p>
-                    <span className="text-[10px] bg-red-200 text-red-900 px-2 py-0.5 rounded font-bold uppercase">
-                      Error
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-red-800 mt-0.5 leading-relaxed">
-                    {saveError || 'Connection to health record backend failed.'}
-                  </p>
-                  <p className="text-[10px] text-red-700 mt-1 italic">
-                    🔒 Your draft data has been preserved in session storage. You can retry saving or re-extract a fresh draft session.
-                  </p>
-                </div>
-              </div>
-              <div className="flex gap-2 justify-end pt-1">
+            <div className="space-y-2 animate-fadeIn">
+              <ErrorMessage
+                title="Save Failed (State: failed-to-save)"
+                message={saveError || 'Connection to health record backend failed.'}
+                onRetry={handleConfirmAndSave}
+                retryLabel="🔄 Retry Save"
+                isServerDown={
+                  Boolean(saveError) &&
+                  (saveError.toLowerCase().includes('unavailable') ||
+                   saveError.toLowerCase().includes('connect') ||
+                   saveError.toLowerCase().includes('network'))
+                }
+              />
+              <div className="flex justify-end">
                 <button
                   type="button"
                   onClick={performExtraction}
@@ -1100,18 +1092,11 @@ export default function ConfirmScreen() {
                 >
                   🔄 Re-extract Fresh Draft
                 </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmAndSave}
-                  className="bg-red-700 hover:bg-red-800 text-white px-4 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-xs"
-                >
-                  🔄 Retry Save
-                </button>
               </div>
             </div>
           )}
 
-          {/* 10. Action Buttons (Prompt 2.5: Gated by review, beneficiary selection & confirmation) */}
+          {/* 10. Action Buttons (Prompt 2.5 & 3.3: Gated by review, beneficiary selection, visible Cancel & Delete) */}
           <div className="pt-2 flex flex-col gap-2">
             <button
               type="button"
@@ -1162,14 +1147,26 @@ export default function ConfirmScreen() {
                 : t('btn_confirm_save')}
             </button>
 
-            <button
-              type="button"
-              onClick={handleCancelDraft}
-              disabled={dataState === 'saving'}
-              className="w-full flex items-center justify-center bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-700 font-medium py-2.5 px-4 rounded-xl text-xs transition-colors disabled:opacity-40"
-            >
-              ❌ Cancel Draft (Discard Record)
-            </button>
+            {/* Cancel & Delete Draft Controls (Prompt 3.3) */}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleCancelDraft}
+                disabled={dataState === 'saving'}
+                className="flex-1 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[42px]"
+              >
+                Cancel (Keep Draft)
+              </button>
+              <button
+                type="button"
+                onClick={handleDeleteDraft}
+                disabled={dataState === 'saving'}
+                className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[42px]"
+                title="Permanently discard and delete this draft"
+              >
+                🗑️ Delete Draft
+              </button>
+            </div>
           </div>
         </div>
       )}

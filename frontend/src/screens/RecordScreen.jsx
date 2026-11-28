@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { useLanguage } from '../hooks/useLanguage';
 import { CODE_SWITCHING_PRESETS } from '../utils/speechHarmonizer';
+import { saveDraft, clearDraft } from '../utils/draftStorage';
 
 /**
  * Record Visit Screen (Route: /record)
@@ -80,12 +81,24 @@ export default function RecordScreen() {
     cancel();
   };
 
-  // Cancel entire draft session and return to home without calling API
+  // Cancel draft session (Prompt 3.3: visible Cancel control)
   const handleCancelDraftSession = () => {
+    cancel();
+    navigate('/');
+  };
+
+  // Delete draft (Prompt 3.3: visible Delete Draft control; clears stored draft)
+  const handleDeleteDraft = () => {
+    const hasText = Boolean((rawTranscriptRef.current || currentText).trim());
+    if (hasText) {
+      if (!window.confirm('Are you sure you want to delete this draft? The transcript will be permanently discarded.')) {
+        return;
+      }
+    }
     cancel();
     rawTranscriptRef.current = '';
     clearTranscript();
-    sessionStorage.removeItem('asha_saathi_draft_visit');
+    clearDraft();
     navigate('/');
   };
 
@@ -98,7 +111,7 @@ export default function RecordScreen() {
       displayedTranscript: currentText.trim(),
       language: selectedLanguage.id,
     };
-    sessionStorage.setItem('asha_saathi_draft_visit', JSON.stringify(payload));
+    saveDraft(payload);
     navigate('/confirm', { state: payload });
   };
 
@@ -301,7 +314,7 @@ export default function RecordScreen() {
           className="w-full text-xs p-2.5 border border-slate-300 rounded-lg bg-slate-50 text-slate-700 focus:bg-white focus:ring-2 focus:ring-emerald-500 leading-relaxed font-sans"
         />
 
-        {/* Continue & Cancel Buttons */}
+        {/* Continue, Cancel & Delete Draft Buttons (Prompt 3.3) */}
         <div className="pt-1 flex flex-col gap-2">
           <button
             type="button"
@@ -312,13 +325,23 @@ export default function RecordScreen() {
             {t('proceed_to_confirm')}
           </button>
 
-          <button
-            type="button"
-            onClick={handleCancelDraftSession}
-            className="w-full flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium py-2 px-4 rounded-xl text-xs transition-colors"
-          >
-            ❌ Cancel Visit &amp; Return Home
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={handleCancelDraftSession}
+              className="flex-1 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2 px-3 rounded-xl text-xs transition-colors min-h-[40px]"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteDraft}
+              className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2 px-3 rounded-xl text-xs transition-colors min-h-[40px]"
+              title="Delete stored draft and clear transcript"
+            >
+              🗑️ Delete Draft
+            </button>
+          </div>
         </div>
       </div>
 
