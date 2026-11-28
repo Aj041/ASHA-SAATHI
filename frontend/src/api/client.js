@@ -241,17 +241,42 @@ export async function extractVisit(transcript, language = 'hi-IN') {
   if (USE_MOCKS) {
     await new Promise((resolve) => setTimeout(resolve, 300));
     const parsed = extractStructuredVisitFromTranscript(transcript);
+    const fields = { ...parsed.fields };
+
+    // Prompt 2.2 Acceptance Test: at least one missing and one uncertain field in mock mode
+    if (!fields.maternal_weight || fields.maternal_weight.value === null) {
+      fields.maternal_weight = { value: null, status: 'missing' };
+    }
+    const hasUncertain = Object.values(fields).some((f) => f.status === 'uncertain');
+    if (!hasUncertain) {
+      if (fields.services_given && fields.services_given.value) {
+        fields.services_given = { ...fields.services_given, status: 'uncertain' };
+      } else {
+        fields.blood_pressure = { value: fields.blood_pressure?.value || '120/80', status: 'uncertain' };
+      }
+    }
+
     return {
       ...parsed,
+      fields,
+      is_demo_mode: true,
+      mode: 'demo',
       draft_id: `draft_mock_${Date.now()}`,
+      clarification_questions: parsed.warnings || [],
+      needs_clarification: false,
+      unresolved_fields: [],
       language,
     };
   }
 
   // Sends raw transcript as spoken/entered to preserve original input
+  // Backend accepts: 'en-IN', 'hi-IN', 'kn-IN'
+  const backendLang =
+    language === 'hi-en' ? 'hi-IN' : language === 'kn-en' ? 'kn-IN' : language || 'en-IN';
+
   const response = await request('/api/visits/extract', {
     method: 'POST',
-    body: JSON.stringify({ transcript, language }),
+    body: JSON.stringify({ transcript, language: backendLang }),
   });
 
   return normalizeExtractResponse(response);

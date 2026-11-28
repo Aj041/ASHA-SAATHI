@@ -1,23 +1,24 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { extractVisit, saveVisit, getBeneficiaries } from '../api/client';
+import { PROPOSED_EXTRACT_RESPONSE } from '../api/contract';
 import { useLanguage } from '../hooks/useLanguage';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { READ_BACK_FIELDS, generateReadBackText } from '../config/readBack';
+import ClarificationPanel, { clearFieldBlocker } from '../features/clarification';
 
 /**
  * Confirm Visit Screen (Route: /confirm)
  *
- * LOCKED DECISIONS IMPLEMENTATION:
- * 1. Backend extraction is authoritative: sends ORIGINAL transcript to POST /api/visits/extract.
- * 2. Missing values are shown as missing. Never show or read a missing value as zero.
- * 3. Corrections are tap-to-edit only.
- * 4. Regenerates read-back text dynamically from corrected values before saving.
- * 5. Read-back fields config constant in src/config/readBack.js.
- * 6. No clinical warnings. Shows ONLY:
- *    "Worker confirmation required: AI extraction is an initial draft. Always verify values before saving."
- * 7. Duplicate beneficiaries: shows matches and asks worker to pick one or explicitly create a new one. Never merges automatically.
- * 8. Data states: 'draft' | 'confirmed' | 'failed-to-save'. Cancelled draft is never saved.
+ * PROMPT 2.2 REQUIREMENTS:
+ * 1. Calls POST /api/visits/extract and renders structured draft.
+ * 2. Loading, error and retry states. Service failure shows clear message, offers editing transcript or sample demo flow.
+ * 3. Status badges: 'stated', 'uncertain', 'missing'. Missing fields show 'Not stated', never 0 or a guess.
+ * 4. Shows warnings, needs_clarification and clarification_questions via isolated module (src/features/clarification).
+ * 5. Shows demo-mode label when is_demo_mode or mode says demo.
+ * 6. Uncertain fields must be reviewed by the worker before confirm step is enabled.
+ * 7. Notice: "Worker confirmation required: AI extraction is an initial draft. Always verify values before saving."
+ * 8. Strictly NO clinical or value warnings.
  */
 
 export default function ConfirmScreen() {
@@ -26,7 +27,7 @@ export default function ConfirmScreen() {
   const { selectedLanguage, t } = useLanguage();
   const { speak, cancel: cancelSpeech, isSpeaking } = useSpeechSynthesis();
 
-  // Retrieve payload from state or sessionStorage fallback
+  // Retrieve payload from navigation state or sessionStorage
   const sessionDraft = useMemo(() => {
     try {
       const stored = sessionStorage.getItem('asha_saathi_draft_visit');
@@ -43,14 +44,21 @@ export default function ConfirmScreen() {
 
   const languageCode = location.state?.language || sessionDraft?.language || selectedLanguage.id;
 
-  // Screen State
-  const [dataState, setDataState] = useState('draft'); // 'draft' | 'confirmed' | 'failed-to-save'
+  // Extraction State
+  const [loading, setLoading] = useState(true);
+  const [extractionError, setExtractionError] = useState(null);
   const [draftId, setDraftId] = useState(null);
+  const [isDemoMode, setIsDemoMode] = useState(true);
+  const [needsClarification, setNeedsClarification] = useState(false);
   const [clarificationQuestions, setClarificationQuestions] = useState([]);
   const [unresolvedFields, setUnresolvedFields] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [warnings, setWarnings] = useState([]);
+
+  // Draft Data & Editing State
+  const [dataState, setDataState] = useState('draft'); // 'draft' | 'confirmed' | 'failed-to-save'
   const [saveError, setSaveError] = useState(null);
   const [fields, setFields] = useState({});
+  const [reviewedFields, setReviewedFields] = useState({});
   const [editingFieldKey, setEditingFieldKey] = useState(null);
   const [editInputValue, setEditInputValue] = useState('');
 
@@ -62,19 +70,18 @@ export default function ConfirmScreen() {
   // 1. Authoritative Backend Extraction on Mount
   const performExtraction = useCallback(async () => {
     setLoading(true);
+    setExtractionError(null);
     setSaveError(null);
     try {
       const response = await extractVisit(originalTranscript, languageCode);
       if (response) {
-        if (response.draft_id) {
-          setDraftId(response.draft_id);
-        }
-        if (response.clarification_questions) {
-          setClarificationQuestions(response.clarification_questions);
-        }
-        if (response.unresolved_fields) {
-          setUnresolvedFields(response.unresolved_fields);
-        }
+        setDraftId(response.draft_id || null);
+        setIsDemoMode(response.is_demo_mode !== undefined ? response.is_demo_mode : response.mode === 'demo');
+        setNeedsClarification(Boolean(response.needs_clarification));
+        setClarificationQuestions(response.clarification_questions || []);
+        setUnresolvedFields(response.unresolved_fields || []);
+        setWarnings(response.warnings || []);
+
         if (response.fields) {
           setFields(response.fields);
 
@@ -87,13 +94,15 @@ export default function ConfirmScreen() {
                 setMatchingBeneficiaries(matches);
               }
             } catch {
-              // Non-blocking beneficiary search
+              // Non-blocking beneficiary lookup
             }
           }
         }
       }
     } catch (err) {
-      console.error('Extraction error:', err);
+      // Prompt 2.2: Service failure shows a clear message. Never fake a result in real mode.
+      setExtractionError(err.message || 'Service unavailable. Could not connect to backend extraction service.');
+      setFields({});
     } finally {
       setLoading(false);
     }
@@ -106,12 +115,30 @@ export default function ConfirmScreen() {
     };
   }, [performExtraction, cancelSpeech]);
 
+  // Fallback to sample demo flow if requested by worker during service outage
+  const handleUseSampleFlow = () => {
+    setExtractionError(null);
+    setIsDemoMode(true);
+    setDraftId(PROPOSED_EXTRACT_RESPONSE.draft_id);
+    setFields(PROPOSED_EXTRACT_RESPONSE.fields);
+    setClarificationQuestions([]);
+    setUnresolvedFields([]);
+  };
+
   // 2. Dynamic Read-Back Text (Regenerates whenever fields change)
   const currentReadBackText = useMemo(() => {
     return generateReadBackText(fields, selectedLanguage.id);
   }, [fields, selectedLanguage.id]);
 
-  // 3. Tap-to-edit Handler
+  // 3. Uncertain Fields Review Gating (Prompt 2.2 Requirement)
+  const unreviewedUncertainFields = useMemo(() => {
+    return Object.keys(fields).filter((k) => {
+      const item = fields[k];
+      return item && item.status === 'uncertain' && !reviewedFields[k];
+    });
+  }, [fields, reviewedFields]);
+
+  // 4. Tap-to-edit Handlers
   const handleStartEdit = (key, currentValue) => {
     setEditingFieldKey(key);
     setEditInputValue(currentValue || '');
@@ -126,8 +153,12 @@ export default function ConfirmScreen() {
         status: trimmed ? 'stated' : 'missing',
       },
     }));
-    // Clear resolved blocker from unresolvedFields
-    setUnresolvedFields((prev) => prev.filter((f) => !f.toLowerCase().includes(key.toLowerCase())));
+
+    // Mark field as reviewed (clears uncertain blocker)
+    setReviewedFields((prev) => ({ ...prev, [key]: true }));
+
+    // Clear resolved blocker from unresolvedFields via isolated feature helper
+    setUnresolvedFields((prev) => clearFieldBlocker(prev, key));
     setEditingFieldKey(null);
   };
 
@@ -135,7 +166,7 @@ export default function ConfirmScreen() {
     setEditingFieldKey(null);
   };
 
-  // 4. TTS Read-Back Toggle
+  // 5. TTS Read-Back Toggle
   const handleToggleReadAloud = () => {
     if (isSpeaking) {
       cancelSpeech();
@@ -144,7 +175,7 @@ export default function ConfirmScreen() {
     }
   };
 
-  // 5. Cancel Draft Action (LOCKED DECISION: A cancelled draft is never saved)
+  // 6. Cancel Draft Action (A cancelled draft is never saved)
   const handleCancelDraft = () => {
     const confirmed = window.confirm(
       'Are you sure you want to cancel this visit draft? All extracted information will be discarded and never saved.'
@@ -156,11 +187,17 @@ export default function ConfirmScreen() {
     }
   };
 
-  // 6. Confirm & Save Record Action
+  // 7. Confirm & Save Record Action
   const handleConfirmAndSave = async () => {
     cancelSpeech();
 
-    // Ensure worker made explicit choice if duplicates exist
+    // Guard: Uncertain fields must be reviewed first
+    if (unreviewedUncertainFields.length > 0) {
+      alert(`Please review the marked uncertain field (${unreviewedUncertainFields[0]}) before saving.`);
+      return;
+    }
+
+    // Guard: Duplicate resolution required if matches exist
     if (matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary) {
       alert('Please select an existing beneficiary or choose "Create as New Beneficiary" before saving.');
       return;
@@ -238,7 +275,6 @@ export default function ConfirmScreen() {
       setDataState('confirmed');
       sessionStorage.removeItem('asha_saathi_draft_visit');
       const targetId = result.beneficiary_id || result.visit?.beneficiary_id || existingId || 1;
-      // Navigate to beneficiary history view
       navigate(`/beneficiary/${targetId}`, {
         state: { savedVisit: result, message: 'Visit record saved successfully.' },
       });
@@ -250,10 +286,17 @@ export default function ConfirmScreen() {
 
   return (
     <div className="space-y-4 pb-8">
-      {/* 1. Screen Header */}
+      {/* 1. Screen Header & Demo Mode Label (Prompt 2.2 Requirement) */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-bold text-slate-900">{t('confirm_title')}</h2>
+          <div className="flex items-center gap-2">
+            <h2 className="text-lg font-bold text-slate-900">{t('confirm_title')}</h2>
+            {isDemoMode && (
+              <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
+                DEMO MODE
+              </span>
+            )}
+          </div>
           <p className="text-xs text-slate-500">
             {t('confirm_subtitle')} • State:{' '}
             <span
@@ -274,7 +317,7 @@ export default function ConfirmScreen() {
         </span>
       </div>
 
-      {/* 2. Mandatory Human Verification Notice (LOCKED DECISION: Exact text, no clinical warnings) */}
+      {/* 2. Mandatory Human Verification Notice (Strictly NO clinical warnings) */}
       <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-950 flex gap-2.5 items-start shadow-sm">
         <span className="text-base leading-none">⚠️</span>
         <div>
@@ -296,43 +339,83 @@ export default function ConfirmScreen() {
         </p>
       </div>
 
-      {/* 3b. Clarification Questions (Draft Safeguard Blockers) */}
-      {clarificationQuestions.length > 0 && unresolvedFields.length > 0 && (
-        <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 text-xs space-y-2 shadow-sm">
-          <div className="flex items-center justify-between">
-            <span className="font-bold text-amber-950 flex items-center gap-1.5">
-              <span>❓</span> Clarification Needed Before Saving:
-            </span>
-            <span className="text-[10px] bg-amber-200 text-amber-900 px-2 py-0.5 rounded font-semibold">
-              Action Required
-            </span>
+      {/* 4. Extraction Error State (Real Mode Backend Down - Never fake result) */}
+      {extractionError && (
+        <div className="bg-red-50 border-2 border-red-300 rounded-xl p-4 text-xs text-red-800 space-y-3 shadow-sm">
+          <div className="flex items-start gap-2">
+            <span className="text-lg">❌</span>
+            <div>
+              <p className="font-bold text-sm">Extraction Service Unavailable</p>
+              <p className="text-[11px] text-red-700 mt-0.5">{extractionError}</p>
+            </div>
           </div>
-          <ul className="list-disc list-inside space-y-1 text-[11px] text-amber-900">
-            {clarificationQuestions.map((q, idx) => (
-              <li key={idx} className="leading-relaxed">
-                {q}
-              </li>
-            ))}
-          </ul>
-          <p className="text-[10px] text-amber-800 italic">
-            * Tap the corresponding field below to enter or correct the value and resolve the blocker.
-          </p>
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button
+              type="button"
+              onClick={performExtraction}
+              className="bg-red-700 hover:bg-red-800 text-white font-bold px-3 py-1.5 rounded-lg text-xs shadow-xs"
+            >
+              🔄 Retry Extraction
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/record', { state: { originalTranscript } })}
+              className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold px-3 py-1.5 rounded-lg text-xs"
+            >
+              ✏️ Edit Transcript
+            </button>
+            <button
+              type="button"
+              onClick={handleUseSampleFlow}
+              className="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-semibold px-3 py-1.5 rounded-lg text-xs"
+            >
+              🧪 Use Sample Flow (Demo)
+            </button>
+          </div>
         </div>
       )}
 
-      {/* 4. Duplicate Beneficiary Resolver (LOCKED DECISION: Never merge automatically) */}
-      {matchingBeneficiaries.length > 0 && (
-        <div className="bg-indigo-50 border-2 border-indigo-200 rounded-xl p-3 text-xs space-y-2">
+      {/* 5. Isolated Clarification & Warning Panel (Prompt 2.2 Requirement) */}
+      {!extractionError && (
+        <ClarificationPanel
+          clarificationQuestions={clarificationQuestions}
+          unresolvedFields={unresolvedFields}
+          warnings={warnings}
+          needsClarification={needsClarification}
+        />
+      )}
+
+      {/* 6. Uncertain Field Review Blocker Alert */}
+      {!extractionError && unreviewedUncertainFields.length > 0 && (
+        <div className="bg-amber-100 border-2 border-amber-400 rounded-xl p-3 text-xs text-amber-950 flex items-center justify-between shadow-xs">
+          <div className="flex items-center gap-2">
+            <span className="text-base">⚠️</span>
+            <div>
+              <p className="font-bold">Review Required for Uncertain Field</p>
+              <p className="text-[11px] text-amber-900 mt-0.5">
+                The field <strong className="underline">{unreviewedUncertainFields.join(', ')}</strong> is marked uncertain. Please tap and verify it below before saving.
+              </p>
+            </div>
+          </div>
+          <span className="text-[10px] bg-amber-300 text-amber-950 font-bold px-2 py-1 rounded uppercase tracking-wider shrink-0">
+            Action Required
+          </span>
+        </div>
+      )}
+
+      {/* 7. Duplicate Beneficiary Resolver */}
+      {!extractionError && matchingBeneficiaries.length > 0 && (
+        <div className="bg-indigo-50 border-2 border-indigo-200 rounded-xl p-3 text-xs space-y-2 shadow-xs">
           <div className="flex items-center justify-between">
             <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-              <span>👥</span> Existing Beneficiary Matches:
+              <span>👥</span> Existing Beneficiary Matches Found:
             </span>
             <span className="text-[10px] bg-indigo-200 text-indigo-900 px-2 py-0.5 rounded font-semibold">
               Action Required
             </span>
           </div>
           <p className="text-[11px] text-indigo-800">
-            Similar beneficiaries exist in SQLite. Pick the matching person or explicitly register as a new beneficiary:
+            Similar beneficiaries exist in database. Pick the matching person or explicitly register as a new beneficiary:
           </p>
           <div className="space-y-1.5">
             {matchingBeneficiaries.map((b) => (
@@ -356,9 +439,9 @@ export default function ConfirmScreen() {
                     className="accent-indigo-600"
                   />
                   <div>
-                    <p className="font-semibold">{b.name} ({b.id})</p>
+                    <p className="font-semibold">{b.name} (#{b.id})</p>
                     <p className={`text-[10px] ${selectedBeneficiaryId === b.id ? 'text-indigo-100' : 'text-slate-500'}`}>
-                      {b.village_or_ward} • {b.category}
+                      {b.village || b.village_or_ward} • {b.category}
                     </p>
                   </div>
                 </div>
@@ -392,199 +475,215 @@ export default function ConfirmScreen() {
         </div>
       )}
 
-      {/* 5. Extracted Fields Card with Tap-to-Edit */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-sm">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
-            {t('proposed_fields')} (Tap Row to Correct)
-          </h3>
-          <span className="text-[10px] text-slate-500">Tap to edit</span>
-        </div>
-
-        {loading ? (
-          <div className="py-6 text-center text-xs text-slate-500 space-y-2">
-            <div className="w-6 h-6 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
-            <p>Authoritative AI extraction in progress...</p>
-          </div>
-        ) : (
-          <div className="space-y-2 text-xs">
-            {/* Beneficiary Name */}
-            <FieldRow
-              fieldKey="beneficiary_name"
-              label="Beneficiary Name"
-              fieldData={fields.beneficiary_name}
-              isEditing={editingFieldKey === 'beneficiary_name'}
-              editValue={editInputValue}
-              onStartEdit={handleStartEdit}
-              onChangeEdit={setEditInputValue}
-              onSaveEdit={handleSaveEdit}
-              onCancelEdit={handleCancelEdit}
-            />
-
-            {/* Visit Type */}
-            <FieldRow
-              fieldKey="visit_type"
-              label="Visit Type"
-              fieldData={fields.visit_type}
-              isEditing={editingFieldKey === 'visit_type'}
-              editValue={editInputValue}
-              onStartEdit={handleStartEdit}
-              onChangeEdit={setEditInputValue}
-              onSaveEdit={handleSaveEdit}
-              onCancelEdit={handleCancelEdit}
-            />
-
-            {/* Visit Date */}
-            <FieldRow
-              fieldKey="visit_date"
-              label="Visit Date"
-              fieldData={fields.visit_date}
-              isEditing={editingFieldKey === 'visit_date'}
-              editValue={editInputValue}
-              onStartEdit={handleStartEdit}
-              onChangeEdit={setEditInputValue}
-              onSaveEdit={handleSaveEdit}
-              onCancelEdit={handleCancelEdit}
-            />
-
-            {/* Blood Pressure */}
-            <FieldRow
-              fieldKey="blood_pressure"
-              label="Blood Pressure (BP)"
-              fieldData={fields.blood_pressure}
-              isEditing={editingFieldKey === 'blood_pressure'}
-              editValue={editInputValue}
-              onStartEdit={handleStartEdit}
-              onChangeEdit={setEditInputValue}
-              onSaveEdit={handleSaveEdit}
-              onCancelEdit={handleCancelEdit}
-            />
-
-            {/* Maternal Weight */}
-            <FieldRow
-              fieldKey="maternal_weight"
-              label="Maternal Weight"
-              fieldData={fields.maternal_weight}
-              isEditing={editingFieldKey === 'maternal_weight'}
-              editValue={editInputValue}
-              onStartEdit={handleStartEdit}
-              onChangeEdit={setEditInputValue}
-              onSaveEdit={handleSaveEdit}
-              onCancelEdit={handleCancelEdit}
-            />
-
-            {/* Services Given */}
-            <FieldRow
-              fieldKey="services_given"
-              label="Services & Supplies"
-              fieldData={fields.services_given}
-              isEditing={editingFieldKey === 'services_given'}
-              editValue={editInputValue}
-              onStartEdit={handleStartEdit}
-              onChangeEdit={setEditInputValue}
-              onSaveEdit={handleSaveEdit}
-              onCancelEdit={handleCancelEdit}
-            />
-
-            {/* Next Follow-up Date */}
-            <FieldRow
-              fieldKey="next_follow_up_date"
-              label="Next Follow-up Date"
-              fieldData={fields.next_follow_up_date}
-              isEditing={editingFieldKey === 'next_follow_up_date'}
-              editValue={editInputValue}
-              onStartEdit={handleStartEdit}
-              onChangeEdit={setEditInputValue}
-              onSaveEdit={handleSaveEdit}
-              onCancelEdit={handleCancelEdit}
-            />
-          </div>
-        )}
-
-        {/* 6. Spoken Read-Back Section (Regenerated after any correction) */}
-        <div className="mt-4 pt-3 border-t border-slate-100 bg-emerald-50/60 rounded-xl p-3 space-y-2">
+      {/* 8. Extracted Fields Card with Status Badges and Tap-to-Edit */}
+      {!extractionError && (
+        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-sm">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
-              <span>🔊</span> Spoken Confirmation Read-Back:
-            </span>
-            <button
-              type="button"
-              onClick={handleToggleReadAloud}
-              className={`text-xs px-3 py-1 rounded-lg font-semibold shadow-sm transition-colors ${
-                isSpeaking
-                  ? 'bg-red-600 text-white animate-pulse'
-                  : 'bg-emerald-700 text-white hover:bg-emerald-800'
-              }`}
-            >
-              {isSpeaking ? '⏹️ Stop Speaking' : '🔊 Read Aloud'}
-            </button>
+            <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              {t('proposed_fields')} (Tap Row to Correct)
+            </h3>
+            <span className="text-[10px] text-slate-500 font-medium">Tap to edit</span>
           </div>
-          <p className="text-[11px] text-slate-700 italic bg-white p-2.5 rounded-lg border border-emerald-200 leading-relaxed font-sans">
-            "{currentReadBackText}"
-          </p>
-          <p className="text-[10px] text-slate-500">
-            * Read-back regenerates automatically whenever you correct any measurement or field.
-          </p>
-        </div>
 
-        {/* Save Error State with Draft Recovery Action */}
-        {dataState === 'failed-to-save' && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-medium">{saveError}</span>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <button
-                  type="button"
-                  onClick={performExtraction}
-                  className="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 rounded text-[11px] font-bold shadow-sm"
-                  title="Requests a fresh draft session from backend"
-                >
-                  🔄 Re-extract Draft
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmAndSave}
-                  className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded text-[11px] font-bold shadow-sm"
-                >
-                  Retry
-                </button>
+          {loading ? (
+            <div className="py-8 text-center text-xs text-slate-500 space-y-2">
+              <div className="w-6 h-6 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
+              <p>Extracting structured visit draft from transcript...</p>
+            </div>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {/* Beneficiary Name */}
+              <FieldRow
+                fieldKey="beneficiary_name"
+                label="Beneficiary Name"
+                fieldData={fields.beneficiary_name}
+                isReviewed={Boolean(reviewedFields.beneficiary_name)}
+                isEditing={editingFieldKey === 'beneficiary_name'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Visit Type */}
+              <FieldRow
+                fieldKey="visit_type"
+                label="Visit Type"
+                fieldData={fields.visit_type}
+                isReviewed={Boolean(reviewedFields.visit_type)}
+                isEditing={editingFieldKey === 'visit_type'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Visit Date */}
+              <FieldRow
+                fieldKey="visit_date"
+                label="Visit Date"
+                fieldData={fields.visit_date}
+                isReviewed={Boolean(reviewedFields.visit_date)}
+                isEditing={editingFieldKey === 'visit_date'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Blood Pressure */}
+              <FieldRow
+                fieldKey="blood_pressure"
+                label="Blood Pressure (BP)"
+                fieldData={fields.blood_pressure}
+                isReviewed={Boolean(reviewedFields.blood_pressure)}
+                isEditing={editingFieldKey === 'blood_pressure'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Maternal Weight */}
+              <FieldRow
+                fieldKey="maternal_weight"
+                label="Maternal Weight"
+                fieldData={fields.maternal_weight}
+                isReviewed={Boolean(reviewedFields.maternal_weight)}
+                isEditing={editingFieldKey === 'maternal_weight'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Services Given */}
+              <FieldRow
+                fieldKey="services_given"
+                label="Services & Supplies"
+                fieldData={fields.services_given}
+                isReviewed={Boolean(reviewedFields.services_given)}
+                isEditing={editingFieldKey === 'services_given'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+
+              {/* Next Follow-up Date */}
+              <FieldRow
+                fieldKey="next_follow_up_date"
+                label="Next Follow-up Date"
+                fieldData={fields.next_follow_up_date}
+                isReviewed={Boolean(reviewedFields.next_follow_up_date)}
+                isEditing={editingFieldKey === 'next_follow_up_date'}
+                editValue={editInputValue}
+                onStartEdit={handleStartEdit}
+                onChangeEdit={setEditInputValue}
+                onSaveEdit={handleSaveEdit}
+                onCancelEdit={handleCancelEdit}
+              />
+            </div>
+          )}
+
+          {/* 9. Spoken Read-Back Section */}
+          <div className="mt-4 pt-3 border-t border-slate-100 bg-emerald-50/60 rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+                <span>🔊</span> Spoken Confirmation Read-Back:
+              </span>
+              <button
+                type="button"
+                onClick={handleToggleReadAloud}
+                className={`text-xs px-3 py-1 rounded-lg font-semibold shadow-sm transition-colors ${
+                  isSpeaking
+                    ? 'bg-red-600 text-white animate-pulse'
+                    : 'bg-emerald-700 text-white hover:bg-emerald-800'
+                }`}
+              >
+                {isSpeaking ? '⏹️ Stop Speaking' : '🔊 Read Aloud'}
+              </button>
+            </div>
+            <p className="text-[11px] text-slate-700 italic bg-white p-2.5 rounded-lg border border-emerald-200 leading-relaxed font-sans">
+              "{currentReadBackText}"
+            </p>
+            <p className="text-[10px] text-slate-500">
+              * Read-back regenerates automatically whenever you correct any measurement or field.
+            </p>
+          </div>
+
+          {/* Save Error State with Draft Recovery Action */}
+          {dataState === 'failed-to-save' && (
+            <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium">{saveError}</span>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={performExtraction}
+                    className="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 rounded text-[11px] font-bold shadow-sm"
+                    title="Requests a fresh draft session from backend"
+                  >
+                    🔄 Re-extract Draft
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmAndSave}
+                    className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded text-[11px] font-bold shadow-sm"
+                  >
+                    Retry
+                  </button>
+                </div>
               </div>
             </div>
+          )}
+
+          {/* 10. Action Buttons (Gated by uncertain fields review) */}
+          <div className="pt-2 flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={handleConfirmAndSave}
+              disabled={loading || unreviewedUncertainFields.length > 0}
+              className={`w-full flex items-center justify-center font-bold py-3 px-4 rounded-xl text-xs min-h-[48px] shadow-sm transition-colors ${
+                unreviewedUncertainFields.length > 0
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                  : 'bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-40 disabled:cursor-not-allowed'
+              }`}
+            >
+              {unreviewedUncertainFields.length > 0
+                ? `⚠️ Review Uncertain Field (${unreviewedUncertainFields[0]}) Before Saving`
+                : t('btn_confirm_save')}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleCancelDraft}
+              className="w-full flex items-center justify-center bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-700 font-medium py-2.5 px-4 rounded-xl text-xs transition-colors"
+            >
+              ❌ Cancel Draft (Discard Record)
+            </button>
           </div>
-        )}
-
-        {/* 7. Action Buttons */}
-        <div className="pt-2 flex flex-col gap-2">
-          <button
-            type="button"
-            onClick={handleConfirmAndSave}
-            disabled={loading}
-            className="w-full flex items-center justify-center bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-xs hover:bg-emerald-800 min-h-[48px] shadow-sm disabled:opacity-50 transition-colors"
-          >
-            {t('btn_confirm_save')}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleCancelDraft}
-            className="w-full flex items-center justify-center bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-700 font-medium py-2.5 px-4 rounded-xl text-xs transition-colors"
-          >
-            ❌ Cancel Draft (Discard Record)
-          </button>
         </div>
-      </div>
+      )}
     </div>
   );
 }
 
 /**
- * FieldRow Component with Inline Tap-to-Edit
- * LOCKED DECISION: Missing values are shown as missing; never 0.
+ * FieldRow Component with Inline Tap-to-Edit and Status Badges
+ * LOCKED DECISION: Missing values are shown as 'Not stated'; never 0 or a fabricated guess.
  */
 function FieldRow({
   fieldKey,
   label,
   fieldData,
+  isReviewed,
   isEditing,
   editValue,
   onStartEdit,
@@ -593,15 +692,17 @@ function FieldRow({
   onCancelEdit,
 }) {
   const value = fieldData?.value;
-  const status = fieldData?.status || (value ? 'stated' : 'missing');
+  const rawStatus = fieldData?.status || (value ? 'stated' : 'missing');
+  const status = isReviewed ? 'stated' : rawStatus;
   const isMissing = status === 'missing' || value === null || value === undefined || value === '';
+  const isUncertain = status === 'uncertain';
 
   if (isEditing) {
     return (
       <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-lg space-y-2">
         <div className="flex items-center justify-between">
           <label className="text-xs font-bold text-emerald-900">{label}:</label>
-          <span className="text-[10px] text-emerald-700">Editing</span>
+          <span className="text-[10px] text-emerald-700 font-semibold">Editing &amp; Verifying</span>
         </div>
         <input
           type="text"
@@ -609,7 +710,7 @@ function FieldRow({
           onChange={(e) => onChangeEdit(e.target.value)}
           placeholder={`Enter ${label.toLowerCase()}...`}
           autoFocus
-          className="w-full text-xs p-2 border border-emerald-400 rounded bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500"
+          className="w-full text-xs p-2 border border-emerald-400 rounded bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 font-sans"
         />
         <div className="flex gap-2 justify-end">
           <button
@@ -624,7 +725,7 @@ function FieldRow({
             onClick={() => onSaveEdit(fieldKey)}
             className="px-3 py-1 text-[11px] bg-emerald-700 hover:bg-emerald-800 rounded text-white font-bold"
           >
-            Update
+            Confirm Value
           </button>
         </div>
       </div>
@@ -634,18 +735,22 @@ function FieldRow({
   return (
     <div
       onClick={() => onStartEdit(fieldKey, value)}
-      className="p-2.5 bg-slate-50 hover:bg-slate-100 rounded-lg flex justify-between items-center cursor-pointer transition-colors group"
-      title="Tap to edit this field"
+      className={`p-2.5 rounded-lg flex justify-between items-center cursor-pointer transition-colors group border ${
+        isUncertain
+          ? 'bg-amber-50/80 hover:bg-amber-100/80 border-amber-300'
+          : 'bg-slate-50 hover:bg-slate-100 border-transparent'
+      }`}
+      title="Tap to review or edit this field"
     >
       <div className="flex items-center gap-1.5">
-        <span className="text-slate-500 font-medium">{label}:</span>
+        <span className="text-slate-600 font-medium">{label}:</span>
         <span className="opacity-0 group-hover:opacity-100 text-slate-400 text-[10px]">✏️</span>
       </div>
 
       <div className="flex items-center gap-2">
         {isMissing ? (
           <span className="italic text-slate-400 text-[11px] bg-slate-200/60 px-2 py-0.5 rounded">
-            Not recorded (missing)
+            Not stated
           </span>
         ) : (
           <span className="font-semibold text-slate-800 text-xs">
@@ -654,15 +759,15 @@ function FieldRow({
         )}
 
         <span
-          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+          className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider ${
             status === 'stated'
               ? 'bg-emerald-100 text-emerald-800'
               : status === 'uncertain'
-              ? 'bg-amber-100 text-amber-800'
+              ? 'bg-amber-200 text-amber-900 border border-amber-400'
               : 'bg-slate-200 text-slate-600'
           }`}
         >
-          {status}
+          {status === 'uncertain' ? '⚠️ uncertain' : status}
         </span>
       </div>
     </div>
