@@ -1,0 +1,1004 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "ASHA Saathi API",
+    "description": "Voice-first documentation and follow-up assistant for ASHA workers",
+    "version": "0.1.0"
+  },
+  "paths": {
+    "/api/beneficiaries": {
+      "get": {
+        "summary": "Beneficiaries",
+        "operationId": "beneficiaries_api_beneficiaries_get",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Name"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "maxLength": 100
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Q"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Beneficiary"
+                  },
+                  "title": "Response Beneficiaries Api Beneficiaries Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/visits": {
+      "post": {
+        "summary": "Save Visit",
+        "operationId": "save_visit_api_visits_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConfirmedVisitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisitCreateResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/beneficiaries/{beneficiary_id}/history": {
+      "get": {
+        "summary": "Beneficiary History",
+        "operationId": "beneficiary_history_api_beneficiaries__beneficiary_id__history_get",
+        "parameters": [
+          {
+            "name": "beneficiary_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Beneficiary Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BeneficiaryHistory"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/followups": {
+      "get": {
+        "summary": "Followups",
+        "operationId": "followups_api_followups_get",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/FollowupStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "name": "due_date",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Due Date"
+            }
+          },
+          {
+            "name": "beneficiary_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Beneficiary Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Followup"
+                  },
+                  "title": "Response Followups Api Followups Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/followups/{followup_id}": {
+      "patch": {
+        "summary": "Patch Followup",
+        "operationId": "patch_followup_api_followups__followup_id__patch",
+        "parameters": [
+          {
+            "name": "followup_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Followup Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FollowupStatusUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Followup"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/briefing": {
+      "get": {
+        "summary": "Daily Briefing",
+        "operationId": "daily_briefing_api_briefing_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefingResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/visits/extract": {
+      "post": {
+        "summary": "Extract Visit",
+        "operationId": "extract_visit_api_visits_extract_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisitExtractionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExtractionResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/": {
+      "get": {
+        "summary": "Root",
+        "operationId": "root__get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/health": {
+      "get": {
+        "summary": "Health Check",
+        "operationId": "health_check_api_health_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Beneficiary": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Name"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "category": {
+            "$ref": "#/components/schemas/BeneficiaryCategory",
+            "default": "other"
+          },
+          "village": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Village"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "title": "Beneficiary"
+      },
+      "BeneficiaryCategory": {
+        "type": "string",
+        "enum": [
+          "pregnant",
+          "newborn",
+          "child",
+          "postpartum",
+          "other"
+        ],
+        "title": "BeneficiaryCategory"
+      },
+      "BeneficiaryHistory": {
+        "properties": {
+          "beneficiary": {
+            "$ref": "#/components/schemas/Beneficiary"
+          },
+          "visits": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Visits"
+          }
+        },
+        "type": "object",
+        "required": [
+          "beneficiary",
+          "visits"
+        ],
+        "title": "BeneficiaryHistory"
+      },
+      "BriefingResponse": {
+        "properties": {
+          "current_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Current Date"
+          },
+          "due_today_count": {
+            "type": "integer",
+            "title": "Due Today Count"
+          },
+          "overdue_count": {
+            "type": "integer",
+            "title": "Overdue Count"
+          },
+          "followups": {
+            "items": {
+              "$ref": "#/components/schemas/Followup"
+            },
+            "type": "array",
+            "title": "Followups"
+          },
+          "briefing_text": {
+            "type": "string",
+            "title": "Briefing Text"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_date",
+          "due_today_count",
+          "overdue_count",
+          "followups",
+          "briefing_text"
+        ],
+        "title": "BriefingResponse"
+      },
+      "ConfirmedVisitRequest": {
+        "properties": {
+          "visit": {
+            "$ref": "#/components/schemas/StructuredVisitDraft"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed"
+          },
+          "create_beneficiary": {
+            "type": "boolean",
+            "title": "Create Beneficiary",
+            "default": false
+          },
+          "draft_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          }
+        },
+        "type": "object",
+        "required": [
+          "visit",
+          "confirmed"
+        ],
+        "title": "ConfirmedVisitRequest"
+      },
+      "ExtractionFieldStatus": {
+        "type": "string",
+        "enum": [
+          "stated",
+          "uncertain",
+          "missing"
+        ],
+        "title": "ExtractionFieldStatus"
+      },
+      "ExtractionResponse": {
+        "properties": {
+          "draft_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Draft Id"
+          },
+          "extracted_data": {
+            "$ref": "#/components/schemas/StructuredVisitDraft"
+          },
+          "field_status": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExtractionFieldStatus"
+            },
+            "type": "object",
+            "title": "Field Status"
+          },
+          "missing_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Missing Fields"
+          },
+          "clarification_questions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Clarification Questions"
+          },
+          "needs_clarification": {
+            "type": "boolean",
+            "title": "Needs Clarification"
+          },
+          "confirmation_text": {
+            "type": "string",
+            "title": "Confirmation Text"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "ai",
+              "demo"
+            ],
+            "title": "Mode"
+          },
+          "is_demo_mode": {
+            "type": "boolean",
+            "title": "Is Demo Mode",
+            "readOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "extracted_data",
+          "field_status",
+          "missing_fields",
+          "clarification_questions",
+          "needs_clarification",
+          "confirmation_text",
+          "mode",
+          "is_demo_mode"
+        ],
+        "title": "ExtractionResponse"
+      },
+      "Followup": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "visit_id": {
+            "type": "integer",
+            "title": "Visit Id"
+          },
+          "beneficiary_id": {
+            "type": "integer",
+            "title": "Beneficiary Id"
+          },
+          "beneficiary_name": {
+            "type": "string",
+            "title": "Beneficiary Name"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "reason": {
+            "type": "string",
+            "title": "Reason"
+          },
+          "status": {
+            "$ref": "#/components/schemas/FollowupStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "visit_id",
+          "beneficiary_id",
+          "beneficiary_name",
+          "due_date",
+          "reason",
+          "status"
+        ],
+        "title": "Followup"
+      },
+      "FollowupDraft": {
+        "properties": {
+          "due_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Due Date"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Reason"
+          }
+        },
+        "type": "object",
+        "required": [
+          "due_date",
+          "reason"
+        ],
+        "title": "FollowupDraft"
+      },
+      "FollowupStatus": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "completed",
+          "cancelled"
+        ],
+        "title": "FollowupStatus"
+      },
+      "FollowupStatusUpdate": {
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/FollowupStatus"
+          }
+        },
+        "type": "object",
+        "required": [
+          "status"
+        ],
+        "title": "FollowupStatusUpdate"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "type": "array",
+            "title": "Detail"
+          }
+        },
+        "type": "object",
+        "title": "HTTPValidationError"
+      },
+      "Language": {
+        "type": "string",
+        "enum": [
+          "en-IN",
+          "hi-IN",
+          "kn-IN"
+        ],
+        "title": "Language"
+      },
+      "SavedVisit": {
+        "properties": {
+          "id": {
+            "type": "integer",
+            "title": "Id"
+          },
+          "beneficiary_id": {
+            "type": "integer",
+            "title": "Beneficiary Id"
+          },
+          "visit_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Visit Date"
+          },
+          "transcript": {
+            "type": "string",
+            "title": "Transcript"
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language"
+          },
+          "observations": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Observations"
+          },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Services"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "confirmed": {
+            "type": "boolean",
+            "title": "Confirmed"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "beneficiary_id",
+          "visit_date",
+          "transcript",
+          "language",
+          "observations",
+          "services",
+          "notes",
+          "confirmed",
+          "created_at"
+        ],
+        "title": "SavedVisit"
+      },
+      "StructuredVisitDraft": {
+        "properties": {
+          "beneficiary_id": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beneficiary Id"
+          },
+          "beneficiary_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Beneficiary Name"
+          },
+          "age": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Age"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BeneficiaryCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "village": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Village"
+          },
+          "visit_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Visit Date"
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language",
+            "default": "en-IN"
+          },
+          "transcript": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Transcript"
+          },
+          "observations": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Observations"
+          },
+          "services": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Services"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "followups": {
+            "items": {
+              "$ref": "#/components/schemas/FollowupDraft"
+            },
+            "type": "array",
+            "title": "Followups"
+          },
+          "unresolved_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Unresolved Fields"
+          }
+        },
+        "type": "object",
+        "required": [
+          "visit_date",
+          "transcript"
+        ],
+        "title": "StructuredVisitDraft"
+      },
+      "ValidationError": {
+        "properties": {
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "array",
+            "title": "Location"
+          },
+          "msg": {
+            "type": "string",
+            "title": "Message"
+          },
+          "type": {
+            "type": "string",
+            "title": "Error Type"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "ctx": {
+            "type": "object",
+            "title": "Context"
+          }
+        },
+        "type": "object",
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError"
+      },
+      "VisitCreateResponse": {
+        "properties": {
+          "visit": {
+            "$ref": "#/components/schemas/SavedVisit"
+          },
+          "beneficiary_id": {
+            "type": "integer",
+            "title": "Beneficiary Id"
+          },
+          "followups": {
+            "items": {
+              "$ref": "#/components/schemas/Followup"
+            },
+            "type": "array",
+            "title": "Followups"
+          }
+        },
+        "type": "object",
+        "required": [
+          "visit",
+          "beneficiary_id",
+          "followups"
+        ],
+        "title": "VisitCreateResponse"
+      },
+      "VisitExtractionRequest": {
+        "properties": {
+          "transcript": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Transcript"
+          },
+          "language": {
+            "$ref": "#/components/schemas/Language",
+            "default": "en-IN"
+          },
+          "visit_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Visit Date"
+          }
+        },
+        "type": "object",
+        "required": [
+          "transcript"
+        ],
+        "title": "VisitExtractionRequest"
+      }
+    }
+  }
+}
