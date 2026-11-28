@@ -91,20 +91,20 @@ export default function VoiceTestScreen() {
           <p className="text-[10px] font-bold text-indigo-900 uppercase tracking-wider">
             Test Field Code-Switching Presets:
           </p>
-          <div className="grid grid-cols-2 gap-1.5">
+          <div className="grid grid-cols-2 gap-2">
             {CODE_SWITCHING_PRESETS.map((preset) => (
               <button
                 key={preset.id}
                 type="button"
                 onClick={() => handleApplyPreset(preset)}
-                className={`p-2 rounded-lg text-left text-[11px] border transition-all ${
+                className={`p-2.5 rounded-xl text-left text-xs border min-h-[48px] flex flex-col justify-center transition-all focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
                   appliedPresetId === preset.id
                     ? 'bg-indigo-600 text-white font-bold border-indigo-700 shadow-sm'
                     : 'bg-white hover:bg-indigo-100/50 text-slate-700 border-indigo-200'
                 }`}
               >
                 <p className="font-semibold truncate">{preset.title}</p>
-                <p className={`text-[9px] mt-0.5 truncate ${appliedPresetId === preset.id ? 'text-indigo-200' : 'text-slate-400'}`}>
+                <p className={`text-[10px] mt-0.5 truncate ${appliedPresetId === preset.id ? 'text-indigo-200' : 'text-slate-500'}`}>
                   {preset.category}
                 </p>
               </button>
@@ -115,6 +115,11 @@ export default function VoiceTestScreen() {
 
       {/* 4. Universal Microphone Recording Container */}
       <div className="bg-white border border-slate-200 rounded-2xl p-5 text-center shadow-sm space-y-3">
+        {/* Screen Reader Live Region */}
+        <div className="sr-only" aria-live="polite">
+          {isListening ? 'Microphone is active and listening.' : 'Microphone is off.'}
+        </div>
+
         <div className="flex items-center justify-center">
           <div className="relative">
             {isListening && (
@@ -124,10 +129,11 @@ export default function VoiceTestScreen() {
               type="button"
               onClick={isListening ? stop : start}
               aria-label={isListening ? t('btn_stop_recording') : t('btn_start_recording')}
-              className={`relative z-10 w-20 h-20 rounded-full flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 ${
+              aria-pressed={isListening}
+              className={`relative z-10 w-20 h-20 rounded-full flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 focus:outline-none focus:ring-4 ${
                 isListening
-                  ? 'bg-red-600 text-white ring-4 ring-red-200 animate-pulse'
-                  : 'bg-emerald-700 text-white hover:bg-emerald-800 ring-4 ring-emerald-100'
+                  ? 'bg-red-600 text-white ring-4 ring-red-200 animate-pulse focus:ring-red-400'
+                  : 'bg-emerald-700 text-white hover:bg-emerald-800 ring-4 ring-emerald-100 focus:ring-emerald-400'
               }`}
             >
               <span className="text-3xl">{isListening ? '⏹️' : '🎙️'}</span>
@@ -195,7 +201,7 @@ export default function VoiceTestScreen() {
             <button
               type="button"
               onClick={harmonize}
-              className="text-[11px] text-indigo-700 hover:text-indigo-900 font-bold bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200"
+              className="text-xs text-indigo-700 hover:text-indigo-900 font-bold bg-indigo-50 hover:bg-indigo-100 px-3 py-2 rounded-lg border border-indigo-200 min-h-[44px] flex items-center focus:outline-none focus:ring-2 focus:ring-indigo-500"
               title="Standardizes medical terms (e.g. बीपी -> BP, एएनसी -> ANC)"
             >
               ⚡ Harmonize Terms
@@ -204,7 +210,8 @@ export default function VoiceTestScreen() {
               <button
                 type="button"
                 onClick={clearTranscript}
-                className="text-[11px] text-slate-400 hover:text-red-600 underline font-medium"
+                aria-label="Clear transcript text"
+                className="text-xs text-slate-400 hover:text-red-600 underline font-medium min-h-[44px] px-2.5 py-2 flex items-center focus:outline-none focus:ring-2 focus:ring-slate-400 rounded"
               >
                 Clear
               </button>
@@ -257,7 +264,7 @@ export default function VoiceTestScreen() {
             type="button"
             onClick={handleSpeak}
             disabled={!isSynSupported || isSpeaking}
-            className="flex-1 flex items-center justify-center space-x-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 px-3 rounded-xl text-xs transition-colors min-h-[44px] disabled:opacity-50 shadow-sm"
+            className="flex-1 flex items-center justify-center space-x-1.5 bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 px-3 rounded-xl text-xs transition-colors min-h-[44px] disabled:opacity-50 shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-600"
           >
             <span>🔊 Speak Transcript Aloud</span>
           </button>
@@ -266,7 +273,7 @@ export default function VoiceTestScreen() {
             <button
               type="button"
               onClick={cancelSpeech}
-              className="bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 px-3 rounded-xl text-xs min-h-[44px]"
+              className="bg-red-600 hover:bg-red-700 text-white font-bold py-2.5 px-3 rounded-xl text-xs min-h-[44px] focus:outline-none focus:ring-2 focus:ring-red-500"
             >
               ⏹️ Stop Audio
             </button>
@@ -278,13 +285,13 @@ export default function VoiceTestScreen() {
       <div className="flex gap-2 pt-2">
         <Link
           to="/"
-          className="flex-1 text-center bg-slate-100 text-slate-700 hover:bg-slate-200 py-2.5 rounded-xl text-xs font-semibold min-h-[40px] flex items-center justify-center"
+          className="flex-1 text-center bg-slate-100 text-slate-700 hover:bg-slate-200 py-2.5 rounded-xl text-xs font-semibold min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-slate-400"
         >
           &larr; Return to Dashboard
         </Link>
         <Link
           to="/record"
-          className="flex-1 text-center bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 py-2.5 rounded-xl text-xs font-semibold min-h-[40px] flex items-center justify-center"
+          className="flex-1 text-center bg-emerald-50 border border-emerald-300 text-emerald-800 hover:bg-emerald-100 py-2.5 rounded-xl text-xs font-semibold min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-emerald-600"
         >
           Proceed to Record &rarr;
         </Link>

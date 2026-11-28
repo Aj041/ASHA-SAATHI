@@ -158,6 +158,11 @@ export default function RecordScreen() {
 
       {/* 3. Universal Microphone Capture Area */}
       <div className="border-2 border-dashed border-emerald-300 bg-white rounded-2xl p-5 text-center space-y-3 shadow-sm">
+        {/* Screen Reader Live Announcement for Listening State */}
+        <div className="sr-only" aria-live="polite">
+          {isListening ? 'Microphone is active and listening. Speak clearly now.' : 'Microphone is off.'}
+        </div>
+
         {/* Large Mic Button with Obvious Listening State */}
         <div className="flex items-center justify-center">
           <div className="relative">
@@ -167,10 +172,12 @@ export default function RecordScreen() {
             <button
               type="button"
               onClick={isListening ? stop : start}
-              className={`relative z-10 w-20 h-20 rounded-full flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 ${
+              aria-label={isListening ? 'Stop listening' : 'Start microphone recording'}
+              aria-pressed={isListening}
+              className={`relative z-10 w-20 h-20 rounded-full flex flex-col items-center justify-center shadow-lg transition-transform active:scale-95 focus:outline-none focus:ring-4 ${
                 isListening
-                  ? 'bg-red-600 text-white ring-4 ring-red-200 animate-pulse'
-                  : 'bg-emerald-700 text-white hover:bg-emerald-800 ring-4 ring-emerald-100'
+                  ? 'bg-red-600 text-white ring-4 ring-red-200 animate-pulse focus:ring-red-400'
+                  : 'bg-emerald-700 text-white hover:bg-emerald-800 ring-4 ring-emerald-100 focus:ring-emerald-400'
               }`}
               title={isListening ? 'Stop listening' : 'Start microphone'}
             >
@@ -188,14 +195,16 @@ export default function RecordScreen() {
             <button
               type="button"
               onClick={stop}
-              className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg shadow-sm"
+              aria-label="Stop recording"
+              className="px-4 py-2 min-h-[44px] bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-xl shadow-sm flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-red-400"
             >
               ⏹️ Stop Control
             </button>
             <button
               type="button"
               onClick={handleCancelRecording}
-              className="px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-medium rounded-lg"
+              aria-label="Cancel recording audio"
+              className="px-4 py-2 min-h-[44px] bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-medium rounded-xl flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-slate-400"
             >
               ❌ Cancel Audio
             </button>
@@ -260,17 +269,17 @@ export default function RecordScreen() {
       </div>
 
       {/* 4. Code-Switching Quick Presets */}
-      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1.5">
+      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
         <p className="text-[11px] font-bold text-slate-700">
           ⚡ Quick Mixed-Language Presets (Hinglish / Kanglish):
         </p>
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap gap-2">
           {CODE_SWITCHING_PRESETS.map((p) => (
             <button
               key={p.id}
               type="button"
               onClick={() => handleApplyPreset(p.text)}
-              className="text-[10px] bg-white hover:bg-emerald-50 hover:text-emerald-800 border border-slate-200 text-slate-700 px-2 py-1 rounded-lg font-medium transition-colors"
+              className="text-xs bg-white hover:bg-emerald-50 hover:text-emerald-800 border border-slate-200 text-slate-700 px-3 py-2 rounded-xl font-medium transition-colors min-h-[44px] flex items-center shadow-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
             >
               {p.title.split(':')[0]}: {p.category}
             </button>
@@ -284,11 +293,11 @@ export default function RecordScreen() {
           <label htmlFor="manual-transcript" className="block text-xs font-semibold text-slate-700">
             Household Visit Transcript (Review &amp; Edit):
           </label>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={handleHarmonizeClick}
-              className="text-[11px] text-indigo-700 hover:text-indigo-900 font-bold bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200"
+              className="text-xs text-indigo-700 hover:text-indigo-900 font-bold bg-indigo-50 hover:bg-indigo-100 px-3 py-2 rounded-lg border border-indigo-200 min-h-[44px] flex items-center focus:outline-none focus:ring-2 focus:ring-indigo-500"
               title="Standardizes medical terms (e.g. बीपी -> BP, एएनसी -> ANC) for UI display only"
             >
               ⚡ Harmonize Terms
@@ -297,7 +306,8 @@ export default function RecordScreen() {
               <button
                 type="button"
                 onClick={handleClear}
-                className="text-[11px] text-slate-400 hover:text-red-600 underline"
+                aria-label="Clear transcript text"
+                className="text-xs text-slate-500 hover:text-red-600 underline min-h-[44px] px-2.5 py-2 flex items-center focus:outline-none focus:ring-2 focus:ring-slate-400 rounded"
               >
                 Clear
               </button>
@@ -311,7 +321,7 @@ export default function RecordScreen() {
           value={currentText}
           onChange={handleTextChange}
           placeholder="Spoken words will appear here in real-time, or you can type/paste notes directly..."
-          className="w-full text-xs p-2.5 border border-slate-300 rounded-lg bg-slate-50 text-slate-700 focus:bg-white focus:ring-2 focus:ring-emerald-500 leading-relaxed font-sans"
+          className="w-full text-xs p-3 border border-slate-300 rounded-lg bg-slate-50 text-slate-700 focus:bg-white focus:ring-2 focus:ring-emerald-500 leading-relaxed font-sans"
         />
 
         {/* Continue, Cancel & Delete Draft Buttons (Prompt 3.3) */}
@@ -320,7 +330,7 @@ export default function RecordScreen() {
             type="button"
             onClick={handleProceed}
             disabled={isContinueDisabled}
-            className="w-full flex items-center justify-center bg-emerald-700 text-white font-semibold py-2.5 px-4 rounded-xl text-xs hover:bg-emerald-800 min-h-[44px] shadow-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+            className="w-full flex items-center justify-center bg-emerald-700 text-white font-semibold py-3 px-4 rounded-xl text-xs hover:bg-emerald-800 min-h-[48px] shadow-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-1"
           >
             {t('proceed_to_confirm')}
           </button>
@@ -329,14 +339,15 @@ export default function RecordScreen() {
             <button
               type="button"
               onClick={handleCancelDraftSession}
-              className="flex-1 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2 px-3 rounded-xl text-xs transition-colors min-h-[40px]"
+              className="flex-1 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors min-h-[44px] focus:outline-none focus:ring-2 focus:ring-slate-400"
             >
               Cancel
             </button>
             <button
               type="button"
               onClick={handleDeleteDraft}
-              className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2 px-3 rounded-xl text-xs transition-colors min-h-[40px]"
+              aria-label="Delete stored visit draft"
+              className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors min-h-[44px] focus:outline-none focus:ring-2 focus:ring-red-400"
               title="Delete stored draft and clear transcript"
             >
               🗑️ Delete Draft
@@ -349,7 +360,7 @@ export default function RecordScreen() {
       <div className="text-center pt-1">
         <Link
           to="/voice-test"
-          className="text-xs text-emerald-700 underline font-medium hover:text-emerald-800"
+          className="text-xs text-emerald-700 underline font-medium hover:text-emerald-800 min-h-[44px] inline-flex items-center justify-center px-3 py-2 focus:outline-none focus:ring-2 focus:ring-emerald-600 rounded-lg"
         >
           🔬 Open Voice &amp; Code-Switching Sandbox (/voice-test)
         </Link>

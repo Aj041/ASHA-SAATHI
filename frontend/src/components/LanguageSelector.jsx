@@ -18,7 +18,7 @@ export default function LanguageSelector({ variant = 'compact' }) {
           onClick={() => setIsOpen(!isOpen)}
           aria-label={t('select_language')}
           aria-expanded={isOpen}
-          className="flex items-center space-x-1.5 bg-emerald-800/90 hover:bg-emerald-800 text-white border border-emerald-500/60 rounded-lg px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-white min-h-[36px]"
+          className="flex items-center space-x-1.5 bg-emerald-800/90 hover:bg-emerald-800 text-white border border-emerald-500/60 rounded-lg px-2.5 py-1.5 text-xs font-medium focus:outline-none focus:ring-2 focus:ring-white min-h-[44px]"
         >
           <span className="text-sm">🌐</span>
           <span className="font-semibold">{selectedLanguage.shortLabel}</span>
