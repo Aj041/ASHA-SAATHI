@@ -1,6 +1,7 @@
 """Database operations used by the REST API routes."""
 
 import json
+import difflib
 import sqlite3
 import os
 from datetime import date, datetime, timedelta, timezone
@@ -95,10 +96,28 @@ def _followup(row: sqlite3.Row) -> dict[str, Any]:
 def list_beneficiaries(name: str | None = None) -> list[dict[str, Any]]:
     with get_db() as db:
         if name:
+            query = name.strip()
             rows = db.execute(
                 "SELECT * FROM beneficiaries WHERE name LIKE ? ORDER BY name, id",
-                (f"%{name.strip()}%",),
-            )
+                (f"%{query}%",),
+            ).fetchall()
+            if rows:
+                return [dict(row) for row in rows]
+
+            # Conservative same-script typo recovery for the review UI. This is
+            # search assistance only; it never links or merges records.
+            normalized_query = " ".join(query.casefold().split())
+            if len(normalized_query) < 4:
+                return []
+            candidates = db.execute("SELECT * FROM beneficiaries ORDER BY name, id").fetchall()
+            scored = []
+            for row in candidates:
+                normalized_name = " ".join(row["name"].casefold().split())
+                score = difflib.SequenceMatcher(None, normalized_query, normalized_name).ratio()
+                if score >= 0.78:
+                    scored.append((score, row))
+            scored.sort(key=lambda item: (-item[0], item[1]["name"].casefold(), item[1]["id"]))
+            return [dict(row) for _, row in scored[:5]]
         else:
             rows = db.execute("SELECT * FROM beneficiaries ORDER BY name, id")
         return [dict(row) for row in rows]

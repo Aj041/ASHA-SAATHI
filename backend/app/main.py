@@ -7,6 +7,7 @@ from dotenv import load_dotenv
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
@@ -47,9 +48,18 @@ app.add_middleware(
 
 app.include_router(api_router)
 
+_FRONTEND_DIST = Path(
+    os.getenv("FRONTEND_DIST_DIR", str(Path(__file__).resolve().parents[1] / "frontend"))
+).resolve()
+_FRONTEND_INDEX = _FRONTEND_DIST / "index.html"
+
 
 @app.get("/")
 def root():
+    # In the Docker image the production bundle is served from this same origin.
+    # Local backend development keeps the existing informational root response.
+    if _FRONTEND_INDEX.is_file():
+        return FileResponse(_FRONTEND_INDEX)
     return {
         "application": "ASHA Saathi",
         "message": "Your Voice. Your Records. Every Follow-up Remembered.",
@@ -71,3 +81,19 @@ def health_check():
         "database": "connected",
         "version": "0.1.0"
     }
+
+
+@app.get("/{path:path}", include_in_schema=False)
+def frontend_fallback(path: str):
+    """Serve built frontend assets and client-side routes when a bundle exists."""
+    if path == "api" or path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    if not _FRONTEND_INDEX.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+
+    frontend_root = _FRONTEND_DIST.resolve()
+    requested_file = (frontend_root / path).resolve()
+    if requested_file.is_relative_to(frontend_root) and requested_file.is_file():
+        return FileResponse(requested_file)
+    return FileResponse(_FRONTEND_INDEX)

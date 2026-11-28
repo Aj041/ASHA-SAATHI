@@ -9,6 +9,7 @@ All JSON uses `snake_case`. Dates use `YYYY-MM-DD`; timestamps are ISO 8601. Err
 
 - Languages: `en-IN`, `hi-IN`, `kn-IN` (default `en-IN`).
 - Beneficiary categories: `pregnant`, `newborn`, `child`, `postpartum`, `other` (default `other`).
+- The backend has no `visit_type` field. Extraction returns the existing nullable `category` field; it is not required by the extraction schema. Terms such as ANC or PNC do not by themselves establish a category, and no visit-type/schema migration is implied.
 - Follow-up statuses: `pending`, `completed`, `cancelled` (default `pending`).
 - Saved beneficiary names and transcripts must contain non-whitespace text. Extraction may return a null beneficiary name until the worker identifies the person. Ages must be non-negative integers.
 - Unknown observations must be `null` or omitted; the frontend must not infer missing values. `observations` accepts keys such as `systolic_bp`, `diastolic_bp`, `temperature_celsius`, `weight_kg`, `pregnancy_month`, and `pregnancy_weeks`, plus other observation keys.
@@ -31,7 +32,7 @@ Database unavailable: `503` `{"detail":"Database is unavailable"}`.
 
 ### `GET /api/beneficiaries` — implemented
 
-Optional query parameter `name` performs a partial SQLite `LIKE` search (SQLite's built-in case folding applies to ASCII). `q` is accepted as a backward-compatible alias for the frontend branch. If both are present, `name` takes precedence. Empty results are `[]`.
+Optional query parameter `name` performs a partial SQLite `LIKE` search (SQLite's built-in case folding applies to ASCII). If there are no substring matches, queries of at least four characters may return up to five same-script fuzzy name matches with a `difflib` similarity score of at least `0.78`. `q` is accepted as a backward-compatible alias for the frontend branch. If both are present, `name` takes precedence. Empty results are `[]`. Search suggestions never select, merge, or link beneficiary records. Cross-script name matching (including transliteration between Latin and Indic scripts) is a known limitation and is not implemented.
 
 Success `200`:
 
@@ -135,6 +136,8 @@ Success `200`:
 ```
 
 The deterministic extractor remains the baseline. When `AI_ENABLED=true` and a Groq key is configured, the backend requests structured JSON from Groq, validates it with Pydantic, and accepts only values backed by exact transcript excerpts and field-specific evidence checks. A validated provider result returns `mode: "ai"` and computed `is_demo_mode: false`; missing configuration, provider failures, malformed output, or unsupported evidence return the deterministic result with `mode: "demo"` and `is_demo_mode: true`. A missing beneficiary name is returned as `null` and appears in `missing_fields`. Ambiguous or conflicting values are omitted from `observations`, listed in `missing_fields`, copied into `extracted_data.unresolved_fields`, and accompanied by `clarification_questions`. Optional details that are not mentioned can remain null or empty without a question.
+
+Follow-up parsing supports explicit relative phrases such as `eradu vara nantara` (two weeks later) and `agle mahine 5 tareekh` (the fifth of next month) when associated with a next-visit/follow-up cue. Relative dates are anchored to the supplied `visit_date`, or the current Asia/Kolkata date when it is omitted. Invalid calendar dates and incomplete or out-of-range measurements are left unset and request clarification; the extractor does not provide clinical advice. This phrase support is intentionally limited and is not general multilingual date understanding.
 
 `field_status` is an additive path-to-status map. `stated` means deterministic rules or AI evidence validation found explicit transcript support; it does not mean worker-confirmed or clinically verified. `uncertain` means a value needs review due to ambiguity or conflict. `missing` means no supported value was extracted. These statuses describe transcript-extracted fields, not `language`, `transcript`, or `visit_date`; the visit date is supplied by the request or defaults to the current India date. For draft-based saves, the server uses its persisted blocker list; the client's `unresolved_fields` does not clear those blockers.
 

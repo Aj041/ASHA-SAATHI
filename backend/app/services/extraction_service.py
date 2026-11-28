@@ -178,6 +178,10 @@ def _extract_bp(text: str) -> tuple[dict[str, int] | None, list[str]]:
                 and float(systolic).is_integer() and float(diastolic).is_integer()):
             readings.append((int(systolic), int(diastolic)))
     if not readings:
+        partial = rf"{start}\s*(?:is\s*|ಅಂದರೆ\s*|है\s*)?({_WORD_NUMBER})(?:\s*(?:/|\bover\b|\bपर\b|ಮೇಲೆ|ಮತ್ತು)\s*{_WORD_NUMBER})?"
+        partial_match = re.search(partial, text, re.I | re.UNICODE)
+        if partial_match and _number(partial_match.group(1)) is not None:
+            return None, ["observations.blood_pressure"]
         return None, []
     if any(reading != readings[0] for reading in readings[1:]):
         return None, ["observations.blood_pressure"]
@@ -267,6 +271,7 @@ def _followups(text: str, visit_date: date) -> tuple[list[FollowupDraft], list[t
         (r"\btomorrow\b|\bnale\b|ನಾಳೆ|कल", 1),
         (rf"(?:in|after)\s+({_NORMALIZED_NUMBER})\s+days?|({_NORMALIZED_NUMBER})\s+दिन बाद|({_NORMALIZED_NUMBER})\s+ದಿನಗಳ? ನಂತರ", "days"),
         (rf"(?:in|after)\s+({_NORMALIZED_NUMBER})\s+weeks?|({_NORMALIZED_NUMBER})\s+हफ्ते|({_NORMALIZED_NUMBER})\s+ವಾರಗಳ? ನಂತರ", "weeks"),
+        (rf"({_NORMALIZED_NUMBER})\s+(?:vara|vaara|wara)\s+(?:nantara|aadmele)", "weeks"),
     ]
     search_area = text
     for match in re.finditer(r"(?:follow[- ]?up|next\s+(?:visit|checkup)|ಮುಂದಿನ\s+ಭೇಟಿ|ಮುಂದಿನ\s+ಪರಿಶೀಲನೆ|अगली\s+(?:जांच|भेंट)|फॉलो.?अप).{0,90}", text, re.I | re.UNICODE):
@@ -312,6 +317,21 @@ def _followups(text: str, visit_date: date) -> tuple[list[FollowupDraft], list[t
                     explicit = None
         if explicit:
             result.append(FollowupDraft(due_date=explicit, reason="Follow-up"))
+
+        month_day = re.search(
+            r"(?:\bnext\s+month\b|\bagle\s+mahine\b|\bagale\s+mahine\b|अगले\s+महीने)"
+            r"\s+(\d{1,2})(?:st|nd|rd|th)?(?:\s+(?:tareekh|tarikh|तारीख|date|ko))?",
+            search_area,
+            re.I | re.UNICODE,
+        )
+        if month_day:
+            day = int(month_day.group(1))
+            year = visit_date.year + (1 if visit_date.month == 12 else 0)
+            month = 1 if visit_date.month == 12 else visit_date.month + 1
+            try:
+                result.append(FollowupDraft(due_date=date(year, month, day), reason="Follow-up"))
+            except ValueError:
+                ambiguous.append(("followups", "Please confirm the next visit date."))
     deduped = {}
     for item in result:
         deduped[item.due_date] = item
@@ -440,7 +460,7 @@ def _extract_deterministic(request: VisitExtractionRequest, today: date | None =
         observations.update(bp)
 
     weight, weight_ambiguous = _extract_measurement(
-        text, r"\bweight\b|ತೂಕ|वजन", "kg", "weight_kg", 0.1, 500,
+        text, r"\bweight\b|ತೂಕ|वजन", "kg", "weight_kg", 0.5, 300,
     )
     if weight is not None:
         observations["weight_kg"] = weight

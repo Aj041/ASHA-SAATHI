@@ -43,6 +43,10 @@ _NUMBERS = {
     "saat": 7, "aath": 8, "nau": 9, "das": 10, "bees": 20,
     "tees": 30, "chaalis": 40, "pachaas": 50, "saath": 60,
     "sattar": 70, "assi": 80, "nabbe": 90,
+    # Common Latin-script Kannada number words used in code-mixed dictation.
+    "ondu": 1, "eradu": 2, "mooru": 3, "naalku": 4, "naalu": 4,
+    "aidu": 5, "aivu": 5, "aaru": 6, "elu": 7, "yelu": 7,
+    "entu": 8, "ombattu": 9, "hattu": 10,
 }
 
 

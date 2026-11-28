@@ -54,6 +54,14 @@ class ApiTests(unittest.TestCase):
         legacy_query = self.client.get("/api/beneficiaries", params={"q": "Anita"})
         self.assertEqual([b["name"] for b in legacy_query.json()], ["Synthetic Anita"])
 
+    def test_beneficiary_search_offers_conservative_fuzzy_match_without_merging(self):
+        self.save_new(self.draft(beneficiary_name="Synthetic Anita", followups=[]))
+        result = self.client.get("/api/beneficiaries", params={"q": "Synthetik Anita"})
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual([b["name"] for b in result.json()], ["Synthetic Anita"])
+        self.save_new(self.draft(beneficiary_name="Synthetic Anita", followups=[]))
+        self.assertEqual(len(self.client.get("/api/beneficiaries", params={"q": "Synthetic Anita"}).json()), 2)
+
     def test_cors_preflight_and_actual_api_methods(self):
         origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
         for origin in origins:

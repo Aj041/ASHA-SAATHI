@@ -97,6 +97,57 @@ class ExtractionUnitTests(unittest.TestCase):
         explicit = self.extract("Anita, next checkup on 2027-01-05.", visit_date=date(2026, 12, 31))
         self.assertEqual(explicit.extracted_data.followups[0].due_date, date(2027, 1, 5))
 
+    def test_hinglish_next_month_day_handles_month_and_year_rollover(self):
+        year_rollover = self.extract(
+            "Anita, next visit agle mahine 5 tareekh.", visit_date=date(2026, 12, 31),
+        )
+        self.assertEqual(year_rollover.extracted_data.followups[0].due_date, date(2027, 1, 5))
+
+        month_rollover = self.extract(
+            "Anita, follow-up next month 5th.", visit_date=date(2026, 1, 31),
+        )
+        self.assertEqual(month_rollover.extracted_data.followups[0].due_date, date(2026, 2, 5))
+
+    def test_romanized_kannada_two_weeks_after_is_anchored_to_visit_date(self):
+        result = self.extract(
+            "Anita, next visit eradu vara nantara.", visit_date=date(2026, 12, 31),
+        )
+        self.assertEqual(result.extracted_data.followups[0].due_date, date(2027, 1, 14))
+
+    def test_invalid_next_month_calendar_day_requests_clarification(self):
+        result = self.extract(
+            "Anita, next visit next month 31st.", visit_date=date(2026, 1, 31),
+        )
+        self.assertEqual(result.extracted_data.followups, [])
+        self.assertIn("followups", result.missing_fields)
+        self.assertTrue(result.needs_clarification)
+
+    def test_next_month_without_visit_date_uses_current_ist_date(self):
+        fixed = datetime(2026, 12, 31, 23, 50, tzinfo=ZoneInfo("Asia/Kolkata"))
+        with patch("app.services.extraction_service.datetime") as clock:
+            clock.now.return_value = fixed
+            result = extract_visit(VisitExtractionRequest(
+                transcript="Anita, next visit agle mahine 5 tareekh.",
+            ))
+        self.assertEqual(result.extracted_data.visit_date, date(2026, 12, 31))
+        self.assertEqual(result.extracted_data.followups[0].due_date, date(2027, 1, 5))
+
+    def test_partial_or_invalid_measurements_require_clarification_without_advice(self):
+        partial_bp = self.extract("Anita, BP 130.")
+        self.assertIn("observations.blood_pressure", partial_bp.missing_fields)
+        self.assertTrue(partial_bp.needs_clarification)
+
+        out_of_range_weight = self.extract("Anita, weight 400 kg.")
+        self.assertNotIn("weight_kg", out_of_range_weight.extracted_data.observations)
+        self.assertIn("observations.weight_kg", out_of_range_weight.missing_fields)
+        self.assertTrue(out_of_range_weight.needs_clarification)
+        self.assertFalse(any("advice" in question.casefold() for question in out_of_range_weight.clarification_questions))
+
+    def test_anc_pnc_do_not_create_a_required_visit_type_or_infer_category(self):
+        result = self.extract("Sunita Devi, ANC third checkup completed.")
+        self.assertIsNone(result.extracted_data.category)
+        self.assertNotIn("visit_type", type(result.extracted_data).model_fields)
+
     def test_hindi_patterns_and_native_digits(self):
         result = self.extract("सुनीता, सात महीने गर्भवती, रक्तचाप १२०/८०, आयरन की गोली दी गई, अगली जांच दो हफ्ते बाद।", "hi-IN")
         self.assertEqual(result.extracted_data.beneficiary_name, "सुनीता")
