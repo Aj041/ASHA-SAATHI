@@ -27,14 +27,28 @@ let mockFollowups = [...MOCK_FOLLOWUPS];
 let mockVisits = [...(MOCK_BENEFICIARY_HISTORY['BEN-101']?.visits || [])];
 
 /**
+ * Draft Safeguard Error Code Mappings (Person 2 Confirmation Safeguard)
+ */
+export const DRAFT_ERROR_MESSAGES = {
+  unknown_draft: 'Extraction draft session not found. Please re-extract the visit.',
+  draft_expired: 'Draft session expired (30 min limit). Please tap Re-extract to generate a fresh draft.',
+  draft_consumed: 'This visit draft has already been saved and cannot be submitted again.',
+  transcript_mismatch: 'Original transcript mismatch detected. Please re-extract with current transcript.',
+  unresolved_clarification: 'There are unresolved clarification items. Please review and correct the required fields.',
+  invalid_correction: 'One or more corrected values are invalid. Please verify all fields.',
+  draft_required: 'Server requires a validated extraction draft ID to save.',
+};
+
+/**
  * Custom Error class for clear UI display
  */
 export class ApiError extends Error {
-  constructor(message, status = 0, isNetworkError = false) {
+  constructor(message, status = 0, isNetworkError = false, errorCode = null) {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.isNetworkError = isNetworkError;
+    this.errorCode = errorCode;
   }
 }
 
@@ -55,17 +69,34 @@ async function request(endpoint, options = {}) {
 
     if (!res.ok) {
       let errorMsg = `Server error (${res.status})`;
+      let errorCode = null;
       try {
         const errorJson = await res.json();
-        if (errorJson.detail) {
-          errorMsg = typeof errorJson.detail === 'string' ? errorJson.detail : JSON.stringify(errorJson.detail);
+        if (typeof errorJson.detail === 'string') {
+          errorCode = errorJson.detail;
+          errorMsg = errorJson.detail;
+        } else if (errorJson.detail?.code) {
+          errorCode = errorJson.detail.code;
+          errorMsg = errorJson.detail.message || errorJson.detail.code;
+        } else if (errorJson.detail?.error) {
+          errorCode = errorJson.detail.error;
+          errorMsg = errorJson.detail.message || errorJson.detail.error;
+        } else if (errorJson.error_code) {
+          errorCode = errorJson.error_code;
+          errorMsg = errorJson.message || errorJson.error_code;
+        } else if (errorJson.detail) {
+          errorMsg = JSON.stringify(errorJson.detail);
         } else if (errorJson.message) {
           errorMsg = errorJson.message;
+        }
+
+        if (errorCode && DRAFT_ERROR_MESSAGES[errorCode]) {
+          errorMsg = DRAFT_ERROR_MESSAGES[errorCode];
         }
       } catch {
         // Response was not JSON
       }
-      throw new ApiError(errorMsg, res.status);
+      throw new ApiError(errorMsg, res.status, false, errorCode);
     }
 
     return await res.json();
@@ -212,6 +243,7 @@ export async function extractVisit(transcript, language = 'hi-IN') {
     const parsed = extractStructuredVisitFromTranscript(transcript);
     return {
       ...parsed,
+      draft_id: `draft_mock_${Date.now()}`,
       language,
     };
   }
@@ -229,11 +261,20 @@ export async function extractVisit(transcript, language = 'hi-IN') {
 // 2. POST /api/visits
 // -------------------------------------------------------------
 export async function saveVisit(visitPayload) {
-  // Normalize payload to Person 2's documented shape: { confirmed: true, create_beneficiary, visit }
-  let finalBody = visitPayload;
-  if (!visitPayload.visit) {
+  // Normalize payload to Person 2's documented safeguard shape:
+  // { draft_id: "...", visit: {...}, confirmed: true, create_beneficiary: true/false }
+  let finalBody = {};
+  if (visitPayload.visit) {
+    finalBody = {
+      ...(visitPayload.draft_id ? { draft_id: visitPayload.draft_id } : {}),
+      confirmed: visitPayload.confirmed !== undefined ? visitPayload.confirmed : true,
+      create_beneficiary: Boolean(visitPayload.create_beneficiary),
+      visit: visitPayload.visit,
+    };
+  } else {
     const isNew = !visitPayload.beneficiary_id;
     finalBody = {
+      ...(visitPayload.draft_id ? { draft_id: visitPayload.draft_id } : {}),
       confirmed: true,
       create_beneficiary: isNew,
       visit: visitPayload,

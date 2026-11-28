@@ -45,6 +45,9 @@ export default function ConfirmScreen() {
 
   // Screen State
   const [dataState, setDataState] = useState('draft'); // 'draft' | 'confirmed' | 'failed-to-save'
+  const [draftId, setDraftId] = useState(null);
+  const [clarificationQuestions, setClarificationQuestions] = useState([]);
+  const [unresolvedFields, setUnresolvedFields] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saveError, setSaveError] = useState(null);
   const [fields, setFields] = useState({});
@@ -57,13 +60,22 @@ export default function ConfirmScreen() {
   const [isExplicitNewBeneficiary, setIsExplicitNewBeneficiary] = useState(false);
 
   // 1. Authoritative Backend Extraction on Mount
-  useEffect(() => {
-    let isMounted = true;
-    async function performExtraction() {
-      setLoading(true);
-      try {
-        const response = await extractVisit(originalTranscript, languageCode);
-        if (isMounted && response?.fields) {
+  const performExtraction = useCallback(async () => {
+    setLoading(true);
+    setSaveError(null);
+    try {
+      const response = await extractVisit(originalTranscript, languageCode);
+      if (response) {
+        if (response.draft_id) {
+          setDraftId(response.draft_id);
+        }
+        if (response.clarification_questions) {
+          setClarificationQuestions(response.clarification_questions);
+        }
+        if (response.unresolved_fields) {
+          setUnresolvedFields(response.unresolved_fields);
+        }
+        if (response.fields) {
           setFields(response.fields);
 
           // Check for duplicate beneficiaries if name exists
@@ -71,32 +83,28 @@ export default function ConfirmScreen() {
           if (beneficiaryName) {
             try {
               const matches = await getBeneficiaries(beneficiaryName);
-              if (isMounted && Array.isArray(matches) && matches.length > 0) {
+              if (Array.isArray(matches) && matches.length > 0) {
                 setMatchingBeneficiaries(matches);
-                // Worker must explicitly pick one or click 'create new', no auto-selection
               }
             } catch {
               // Non-blocking beneficiary search
             }
           }
         }
-      } catch (err) {
-        if (isMounted) {
-          console.error('Extraction error:', err);
-        }
-      } finally {
-        if (isMounted) {
-          setLoading(false);
-        }
       }
+    } catch (err) {
+      console.error('Extraction error:', err);
+    } finally {
+      setLoading(false);
     }
+  }, [originalTranscript, languageCode]);
 
+  useEffect(() => {
     performExtraction();
     return () => {
-      isMounted = false;
       cancelSpeech();
     };
-  }, [originalTranscript, languageCode, cancelSpeech]);
+  }, [performExtraction, cancelSpeech]);
 
   // 2. Dynamic Read-Back Text (Regenerates whenever fields change)
   const currentReadBackText = useMemo(() => {
@@ -118,6 +126,8 @@ export default function ConfirmScreen() {
         status: trimmed ? 'stated' : 'missing',
       },
     }));
+    // Clear resolved blocker from unresolvedFields
+    setUnresolvedFields((prev) => prev.filter((f) => !f.toLowerCase().includes(key.toLowerCase())));
     setEditingFieldKey(null);
   };
 
@@ -197,8 +207,9 @@ export default function ConfirmScreen() {
       ? [{ due_date: confirmedFields.next_follow_up_date, reason: 'Scheduled follow-up' }]
       : [];
 
-    // Canonical payload matching Person 2's backend schema
+    // Canonical payload matching Person 2's backend schema with draft_id safeguard
     const visitPayload = {
+      ...(draftId ? { draft_id: draftId } : {}),
       confirmed: true,
       create_beneficiary: isNew,
       visit: {
@@ -218,6 +229,7 @@ export default function ConfirmScreen() {
         services: servicesList,
         notes: null,
         followups: followupsList,
+        unresolved_fields: unresolvedFields,
       },
     };
 
@@ -283,6 +295,30 @@ export default function ConfirmScreen() {
           "{originalTranscript}"
         </p>
       </div>
+
+      {/* 3b. Clarification Questions (Draft Safeguard Blockers) */}
+      {clarificationQuestions.length > 0 && unresolvedFields.length > 0 && (
+        <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 text-xs space-y-2 shadow-sm">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-amber-950 flex items-center gap-1.5">
+              <span>❓</span> Clarification Needed Before Saving:
+            </span>
+            <span className="text-[10px] bg-amber-200 text-amber-900 px-2 py-0.5 rounded font-semibold">
+              Action Required
+            </span>
+          </div>
+          <ul className="list-disc list-inside space-y-1 text-[11px] text-amber-900">
+            {clarificationQuestions.map((q, idx) => (
+              <li key={idx} className="leading-relaxed">
+                {q}
+              </li>
+            ))}
+          </ul>
+          <p className="text-[10px] text-amber-800 italic">
+            * Tap the corresponding field below to enter or correct the value and resolve the blocker.
+          </p>
+        </div>
+      )}
 
       {/* 4. Duplicate Beneficiary Resolver (LOCKED DECISION: Never merge automatically) */}
       {matchingBeneficiaries.length > 0 && (
@@ -491,17 +527,29 @@ export default function ConfirmScreen() {
           </p>
         </div>
 
-        {/* Save Error State */}
+        {/* Save Error State with Draft Recovery Action */}
         {dataState === 'failed-to-save' && (
-          <div className="bg-red-50 border border-red-200 rounded-lg p-2.5 text-xs text-red-700 flex items-center justify-between">
-            <span>{saveError}</span>
-            <button
-              type="button"
-              onClick={handleConfirmAndSave}
-              className="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold"
-            >
-              Retry
-            </button>
+          <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium">{saveError}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={performExtraction}
+                  className="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 rounded text-[11px] font-bold shadow-sm"
+                  title="Requests a fresh draft session from backend"
+                >
+                  🔄 Re-extract Draft
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmAndSave}
+                  className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded text-[11px] font-bold shadow-sm"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

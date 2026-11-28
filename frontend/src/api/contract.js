@@ -7,8 +7,9 @@
  * Status values: 'stated' | 'uncertain' | 'missing'
  */
 
-// Authoritative extract response matching Person 2's backend implementation
+// Authoritative extract response matching Person 2's backend implementation with draft safeguard
 export const PROPOSED_EXTRACT_RESPONSE = {
+  draft_id: 'draft_demo_77701',
   mode: 'demo',
   is_demo_mode: true,
   extracted_data: {
