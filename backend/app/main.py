@@ -1,11 +1,22 @@
 
-from fastapi import FastAPI
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+
+from app.database.db import get_db, init_db
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    init_db()
+    yield
 
 app = FastAPI(
     title="ASHA Saathi API",
     description="Voice-first documentation and follow-up assistant for ASHA workers",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=lifespan,
 )
 
 # Allow communication with the React frontend during development
@@ -32,8 +43,15 @@ def root():
 
 @app.get("/api/health")
 def health_check():
+    try:
+        with get_db() as connection:
+            connection.execute("SELECT 1").fetchone()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="Database is unavailable") from exc
+
     return {
         "status": "healthy",
         "service": "ASHA Saathi Backend",
+        "database": "connected",
         "version": "0.1.0"
     }
