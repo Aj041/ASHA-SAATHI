@@ -4,19 +4,28 @@ import { getFollowups, getBeneficiaries, getBriefing, updateFollowup } from '../
 import { useLanguage } from '../hooks/useLanguage';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import LanguageSelector from '../components/LanguageSelector';
+import { selectBriefingText } from '../utils/briefing';
 
 /**
- * Dashboard Screen (FR-01, FR-12, Prompts 1.3 & 1.4, Prompt 2.6)
+ * Dashboard Screen (FR-01, FR-12, Prompts 1.3 & 1.4, Prompt 2.6, Prompt 2.7)
  * Prominent "Record visit" button, today's follow-ups, recent beneficiaries,
  * and spoken briefing via backend GET /api/briefing & browser SpeechSynthesis.
  * Prompt 2.6: "Mark completed" button calls PATCH /api/followups/{id}, UI updates only after success.
+ * Prompt 2.7: GET /api/briefing text spoken & displayed. Never rebuilt on client; stop button and retry on error.
  */
 export default function DashboardScreen() {
   const { selectedLanguage, t } = useLanguage();
   const navigate = useNavigate();
 
   // Speech synthesis hook
-  const { speak, cancel: cancelSpeech, isSpeaking, isSupported: isTtsSupported } = useSpeechSynthesis();
+  const { speak, cancel: cancelSpeech, isSpeaking, isSupported: isTtsSupported, voices } = useSpeechSynthesis();
+
+  // Briefing state (Prompt 2.7)
+  const [briefing, setBriefing] = useState(null);
+  const [briefingText, setBriefingText] = useState('');
+  const [loadingBriefing, setLoadingBriefing] = useState(false);
+  const [briefingError, setBriefingError] = useState(null);
+  const [briefingNotice, setBriefingNotice] = useState(null);
 
   // Follow-ups state
   const [followups, setFollowups] = useState([]);
@@ -89,58 +98,59 @@ export default function DashboardScreen() {
     loadBeneficiaries();
   }, [loadFollowups, loadBeneficiaries]);
 
-  // Handle "Read follow-ups aloud" (Person 2 GET /api/briefing with summary field)
+  // Handle "Read follow-ups aloud" (Prompt 2.7: Authoritative GET /api/briefing)
   const handleReadAloud = async () => {
     if (isSpeaking) {
       cancelSpeech();
       return;
     }
 
-    // Try backend GET /api/briefing first
+    setLoadingBriefing(true);
+    setBriefingError(null);
+    setBriefingNotice(null);
+
     try {
       const briefingData = await getBriefing();
-      let textToSpeak = '';
-      if (selectedLanguage.id === 'hi-IN' || selectedLanguage.id === 'hi-en') {
-        textToSpeak = briefingData.briefing_text_hi || briefingData.summary || briefingData.briefing_text;
-      } else if (selectedLanguage.id === 'kn-IN' || selectedLanguage.id === 'kn-en') {
-        textToSpeak = briefingData.briefing_text_kn || briefingData.summary || briefingData.briefing_text;
-      } else {
-        textToSpeak = briefingData.summary || briefingData.briefing_text;
-      }
+      setBriefing(briefingData);
 
-      if (textToSpeak) {
-        speak(textToSpeak, selectedLanguage.synthesisCode);
+      const text = selectBriefingText(briefingData, selectedLanguage.id);
+      setBriefingText(text);
+
+      // Check speech synthesis support and available voices
+      if (!isTtsSupported) {
+        setBriefingNotice('Speech synthesis is not supported on this browser or device. Showing text above.');
         return;
       }
-    } catch {
-      // Fallback seamlessly to client-side briefing generation
-    }
 
-    if (followups.length === 0) {
-      speak(t('empty_followups'), selectedLanguage.synthesisCode);
-      return;
-    }
+      const langCode = selectedLanguage.synthesisCode || 'en-IN';
+      const prefix = langCode.split('-')[0].toLowerCase();
+      const hasVoice =
+        Array.isArray(voices) &&
+        voices.length > 0 &&
+        voices.some(
+          (v) =>
+            v.lang.toLowerCase() === langCode.toLowerCase() ||
+            v.lang.toLowerCase().startsWith(prefix)
+        );
 
-    // Client-side briefing fallback
-    let briefingText = '';
-    if (selectedLanguage.id === 'hi-IN' || selectedLanguage.id === 'hi-en') {
-      briefingText = `आपके आज ${followups.length} फॉलो-अप हैं। `;
-      followups.forEach((task, index) => {
-        briefingText += `नंबर ${index + 1}: ${task.beneficiary_name}, ${task.reason}। `;
-      });
-    } else if (selectedLanguage.id === 'kn-IN' || selectedLanguage.id === 'kn-en') {
-      briefingText = `ನಿಮಗೆ ಇಂದು ${followups.length} ಫಾಲೋ-ಅಪ್‌ಗಳಿವೆ. `;
-      followups.forEach((task, index) => {
-        briefingText += `${index + 1}: ${task.beneficiary_name}, ${task.reason}. `;
-      });
-    } else {
-      briefingText = `You have ${followups.length} follow-up tasks scheduled for today. `;
-      followups.forEach((task, index) => {
-        briefingText += `Number ${index + 1}: ${task.beneficiary_name}, ${task.reason}. `;
-      });
-    }
+      if (!hasVoice && Array.isArray(voices) && voices.length > 0) {
+        setBriefingNotice(
+          `No speech voice found for ${selectedLanguage.name || langCode}. Displaying briefing text on screen.`
+        );
+      }
 
-    speak(briefingText, selectedLanguage.synthesisCode);
+      if (text) {
+        speak(text, langCode);
+      }
+    } catch (err) {
+      // Prompt 2.7 Acceptance Test: With the backend stopped, an error shows and nothing is spoken.
+      // Strictly DO NOT rebuild the briefing text on the client.
+      cancelSpeech();
+      setBriefingText('');
+      setBriefingError(err.message || 'Unable to connect to briefing service. Please try again.');
+    } finally {
+      setLoadingBriefing(false);
+    }
   };
 
   return (
@@ -211,16 +221,128 @@ export default function DashboardScreen() {
           <button
             type="button"
             onClick={handleReadAloud}
-            disabled={loadingFollowups || followups.length === 0 || !isTtsSupported}
+            disabled={loadingBriefing}
             className={`flex-1 flex items-center justify-center space-x-1.5 font-semibold py-2 px-3 rounded-xl text-xs transition-colors min-h-[42px] disabled:opacity-50 ${
               isSpeaking
                 ? 'bg-amber-100 text-amber-900 border border-amber-300 animate-pulse'
                 : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
             }`}
           >
-            <span>{isSpeaking ? t('btn_stop_audio') : t('btn_read_aloud')}</span>
+            {loadingBriefing ? (
+              <>
+                <span className="w-3.5 h-3.5 border-2 border-emerald-700 border-t-transparent rounded-full animate-spin" />
+                <span>Loading briefing...</span>
+              </>
+            ) : isSpeaking ? (
+              <>
+                <span>⏹️</span>
+                <span>{t('btn_stop_audio')}</span>
+              </>
+            ) : (
+              <>
+                <span>🔊</span>
+                <span>{t('btn_read_aloud')}</span>
+              </>
+            )}
           </button>
+          {isSpeaking && (
+            <button
+              type="button"
+              onClick={cancelSpeech}
+              className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 font-bold px-3 py-2 rounded-xl text-xs flex items-center space-x-1 min-h-[42px]"
+              title="Stop speaking"
+            >
+              <span>⏹️ Stop</span>
+            </button>
+          )}
         </div>
+
+        {/* Daily Spoken Briefing Card (Always show text on screen per Prompt 2.7) */}
+        {briefingText && (
+          <div className="bg-emerald-50/70 border border-emerald-300 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center space-x-2">
+                <span className="text-base">📢</span>
+                <h4 className="font-bold text-slate-800 text-xs uppercase tracking-wider">
+                  Daily Briefing
+                </h4>
+                {briefing?.is_demo_mode && (
+                  <span className="text-[10px] bg-amber-100 text-amber-900 font-bold px-1.5 py-0.5 rounded">
+                    DEMO
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center space-x-1.5">
+                {isSpeaking ? (
+                  <button
+                    type="button"
+                    onClick={cancelSpeech}
+                    className="text-xs bg-amber-200 hover:bg-amber-300 text-amber-900 font-bold px-2.5 py-1 rounded-lg flex items-center space-x-1 min-h-[30px]"
+                  >
+                    <span>⏹️</span>
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => speak(briefingText, selectedLanguage.synthesisCode || 'en-IN')}
+                    disabled={!isTtsSupported}
+                    className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded-lg flex items-center space-x-1 min-h-[30px] disabled:opacity-50"
+                  >
+                    <span>🔊</span>
+                    <span>Replay</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    cancelSpeech();
+                    setBriefingText('');
+                  }}
+                  className="text-slate-400 hover:text-slate-600 text-sm font-bold px-1.5 py-0.5"
+                  title="Close briefing"
+                >
+                  ✕
+                </button>
+              </div>
+            </div>
+
+            {briefingNotice && (
+              <div className="text-[11px] bg-amber-100/90 border border-amber-300 text-amber-900 px-2.5 py-1.5 rounded-lg flex items-center space-x-1.5 font-medium">
+                <span>ℹ️</span>
+                <span>{briefingNotice}</span>
+              </div>
+            )}
+
+            <p className="text-xs text-slate-800 leading-relaxed font-medium bg-white p-3 rounded-xl border border-emerald-100 shadow-2xs whitespace-pre-line">
+              {briefingText}
+            </p>
+          </div>
+        )}
+
+        {/* Briefing Error Banner with Retry (Prompt 2.7) */}
+        {briefingError && (
+          <div className="p-3 bg-red-50 border border-red-200 rounded-xl space-y-2 text-xs">
+            <p className="font-bold text-red-800">⚠️ Briefing Error</p>
+            <p className="text-red-700 text-[11px]">{briefingError}</p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={handleReadAloud}
+                className="bg-red-600 text-white font-semibold px-3 py-1.5 rounded-lg text-xs hover:bg-red-700 min-h-[36px]"
+              >
+                {t('btn_retry')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBriefingError(null)}
+                className="bg-white text-slate-700 border border-slate-300 font-semibold px-3 py-1.5 rounded-lg text-xs hover:bg-slate-50 min-h-[36px]"
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Follow-ups Content: Loading / Error / Empty / List */}
         {loadingFollowups && (
