@@ -114,9 +114,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(result.json()["overdue_count"], 1)
         self.assertIn("overdue", result.json()["briefing_text"])
 
-    def test_extraction_is_explicitly_not_implemented(self):
+    def test_extraction_returns_deterministic_draft(self):
         response = self.client.post("/api/visits/extract", json={"transcript": "Synthetic note"})
-        self.assertEqual(response.status_code, 501)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["mode"], "demo")
 
     def test_failed_visit_transaction_rolls_back_all_inserts(self):
         with get_db() as db:

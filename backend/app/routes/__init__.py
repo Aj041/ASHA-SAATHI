@@ -4,11 +4,11 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, HTTPException, Query, status
 
 from app.models import (
-    Beneficiary, BeneficiaryHistory, BriefingResponse, ConfirmedVisitRequest,
+    Beneficiary, BeneficiaryHistory, BriefingResponse, ConfirmedVisitRequest, ExtractionResponse,
     Followup, FollowupStatus, FollowupStatusUpdate, VisitCreateResponse,
     VisitExtractionRequest,
 )
-from app.services import api_service
+from app.services import api_service, extraction_service
 
 router = APIRouter(prefix="/api")
 
@@ -59,6 +59,6 @@ def daily_briefing():
     return api_service.briefing(today)
 
 
-@router.post("/visits/extract")
-def extract_visit(_request: VisitExtractionRequest):
-    raise HTTPException(status_code=501, detail="Visit extraction is not implemented yet")
+@router.post("/visits/extract", response_model=ExtractionResponse)
+def extract_visit(request: VisitExtractionRequest):
+    return extraction_service.extract_visit(request)

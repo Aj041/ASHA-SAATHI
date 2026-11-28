@@ -33,8 +33,12 @@ def create_visit(request: ConfirmedVisitRequest) -> dict[str, Any]:
     if not request.confirmed:
         raise ValueError("Visit must be confirmed before saving")
     draft = request.visit
+    if draft.unresolved_fields:
+        raise ValueError("Resolve and clear unresolved_fields before saving the visit")
     if draft.beneficiary_id is None and not request.create_beneficiary:
         raise ValueError("Explicit create_beneficiary confirmation is required for a new beneficiary")
+    if draft.beneficiary_id is None and not draft.beneficiary_name:
+        raise ValueError("Beneficiary name is required when creating a beneficiary")
 
     with get_db() as db:
         if draft.beneficiary_id is not None:
@@ -47,7 +51,7 @@ def create_visit(request: ConfirmedVisitRequest) -> dict[str, Any]:
         else:
             cursor = db.execute(
                 "INSERT INTO beneficiaries (name, age, category, village) VALUES (?, ?, ?, ?)",
-                (draft.beneficiary_name, draft.age,
+                (draft.beneficiary_name.strip(), draft.age,
                  draft.category.value if draft.category else "other", draft.village),
             )
             beneficiary_id = cursor.lastrowid

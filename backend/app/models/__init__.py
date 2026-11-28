@@ -57,8 +57,7 @@ class VisitExtractionRequest(BaseModel):
     @field_validator("transcript")
     @classmethod
     def trim_transcript(cls, value: str) -> str:
-        value = value.strip()
-        if not value:
+        if not value.strip():
             raise ValueError("transcript must not be blank")
         return value
 
@@ -77,7 +76,7 @@ class FollowupDraft(BaseModel):
 
 class StructuredVisitDraft(BaseModel):
     beneficiary_id: int | None = Field(default=None, gt=0)
-    beneficiary_name: str = Field(min_length=1)
+    beneficiary_name: str | None = None
     age: int | None = Field(default=None, ge=0)
     category: BeneficiaryCategory | None = None
     village: str | None = None
@@ -88,13 +87,23 @@ class StructuredVisitDraft(BaseModel):
     services: list[str] = Field(default_factory=list)
     notes: str | None = None
     followups: list[FollowupDraft] = Field(default_factory=list)
+    unresolved_fields: list[str] = Field(default_factory=list)
 
-    @field_validator("beneficiary_name", "transcript")
+    @field_validator("beneficiary_name")
     @classmethod
-    def trim_required_text(cls, value: str) -> str:
+    def trim_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return value
         value = value.strip()
         if not value:
-            raise ValueError("value must not be blank")
+            raise ValueError("beneficiary_name must not be blank")
+        return value
+
+    @field_validator("transcript")
+    @classmethod
+    def validate_transcript(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("transcript must not be blank")
         return value
 
 

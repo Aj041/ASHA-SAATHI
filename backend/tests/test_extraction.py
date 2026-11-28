@@ -1,0 +1,226 @@
+import os
+from datetime import date, datetime
+from pathlib import Path
+import tempfile
+import unittest
+import unicodedata
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
+
+from fastapi.testclient import TestClient
+
+from app.database.db import get_db
+from app.main import app
+from app.models import VisitExtractionRequest
+from app.services.extraction_service import extract_visit
+
+FIXED_TODAY = date(2026, 12, 31)
+
+
+class ExtractionUnitTests(unittest.TestCase):
+    def extract(self, transcript, language="en-IN", visit_date=None):
+        request = VisitExtractionRequest(transcript=transcript, language=language, visit_date=visit_date)
+        return extract_visit(request, today=FIXED_TODAY)
+
+    def test_complete_english_scenario_and_spoken_numbers(self):
+        result = self.extract("Sunita Devi, seven months pregnant, blood pressure one twenty over eighty, iron tablets given, next checkup in two weeks.")
+        data = result.extracted_data
+        self.assertEqual(data.beneficiary_name, "Sunita Devi")
+        self.assertEqual(data.category.value, "pregnant")
+        self.assertIsNone(data.age)
+        self.assertEqual(data.observations["pregnancy_month"], 7)
+        self.assertEqual(data.observations["systolic_bp"], 120)
+        self.assertEqual(data.observations["diastolic_bp"], 80)
+        self.assertIn("iron_tablets", data.services)
+        self.assertEqual(data.followups[0].due_date, date(2027, 1, 14))
+        self.assertEqual(result.mode, "demo")
+        self.assertFalse(result.needs_clarification)
+        self.assertIn("not been saved", result.confirmation_text)
+
+    def test_numeric_bp_pregnancy_week_and_age_are_distinct(self):
+        result = self.extract("Anita, age 25, pregnant, twenty-eight weeks pregnant, BP 118/78.")
+        self.assertEqual(result.extracted_data.age, 25)
+        self.assertEqual(result.extracted_data.observations["pregnancy_weeks"], 28)
+        self.assertNotIn("pregnancy_month", result.extracted_data.observations)
+        self.assertEqual(result.extracted_data.observations["systolic_bp"], 118)
+
+    def test_decimal_measurements_and_units(self):
+        result = self.extract("Baby Aarav, newborn, weight 3.2 kg, temperature 37.2 degrees Celsius.")
+        self.assertEqual(result.extracted_data.observations["weight_kg"], 3.2)
+        self.assertEqual(result.extracted_data.observations["temperature_celsius"], 37.2)
+        self.assertEqual(result.extracted_data.category.value, "newborn")
+
+    def test_missing_name_and_optional_fields(self):
+        result = self.extract("Blood pressure 120 over 80.")
+        self.assertIsNone(result.extracted_data.beneficiary_name)
+        self.assertEqual(result.missing_fields, ["beneficiary_name"])
+        self.assertTrue(result.needs_clarification)
+        self.assertIsNone(result.extracted_data.age)
+        self.assertIsNone(result.extracted_data.village)
+        self.assertEqual(result.extracted_data.observations["systolic_bp"], 120)
+
+    def test_conflicting_bp_is_not_arbitrarily_selected(self):
+        result = self.extract("Sunita, BP 120/80, actually BP 130/85.")
+        self.assertNotIn("systolic_bp", result.extracted_data.observations)
+        self.assertIn("observations.blood_pressure", result.missing_fields)
+        self.assertTrue(result.needs_clarification)
+
+    def test_invalid_or_missing_measurement_unit_requests_review(self):
+        missing_unit = self.extract("Anita, weight 54.")
+        self.assertNotIn("weight_kg", missing_unit.extracted_data.observations)
+        self.assertIn("observations.weight_kg", missing_unit.missing_fields)
+        invalid = self.extract("Anita, BP 20/500.")
+        self.assertNotIn("systolic_bp", invalid.extracted_data.observations)
+        self.assertIn("observations.blood_pressure", invalid.missing_fields)
+
+    def test_negated_and_planned_services_are_not_completed(self):
+        denied = self.extract("Anita, vaccination not given.")
+        self.assertNotIn("vaccination", denied.extracted_data.services)
+        self.assertEqual(denied.extracted_data.observations["vaccination_status"], "not_given")
+        planned = self.extract("Anita, vaccination will be given.")
+        self.assertNotIn("vaccination", planned.extracted_data.services)
+        self.assertIn("services.vaccination", planned.missing_fields)
+
+    def test_relative_and_explicit_followups_and_calendar_rollover(self):
+        relative = self.extract("Anita, follow-up tomorrow.", visit_date=date(2026, 12, 31))
+        self.assertEqual(relative.extracted_data.followups[0].due_date, date(2027, 1, 1))
+        explicit = self.extract("Anita, next checkup on 2027-01-05.", visit_date=date(2026, 12, 31))
+        self.assertEqual(explicit.extracted_data.followups[0].due_date, date(2027, 1, 5))
+
+    def test_hindi_patterns_and_native_digits(self):
+        result = self.extract("सुनीता, सात महीने गर्भवती, रक्तचाप १२०/८०, आयरन की गोली दी गई, अगली जांच दो हफ्ते बाद।", "hi-IN")
+        self.assertEqual(result.extracted_data.beneficiary_name, "सुनीता")
+        self.assertEqual(result.extracted_data.observations["pregnancy_month"], 7)
+        self.assertEqual(result.extracted_data.observations["systolic_bp"], 120)
+        self.assertIn("iron_tablets", result.extracted_data.services)
+        self.assertEqual(result.extracted_data.followups[0].due_date, date(2027, 1, 14))
+        self.assertIn("पुष्टि करें", result.confirmation_text)
+
+    def test_kannada_patterns_and_spoken_numbers(self):
+        result = self.extract("ಸುನಿತಾ, ಏಳು ತಿಂಗಳು ಗರ್ಭಿಣಿ, ರಕ್ತದ ಒತ್ತಡ ೧೨೦/೮೦, ಕಬ್ಬಿಣದ ಮಾತ್ರೆ ನೀಡಲಾಗಿದೆ, ಮುಂದಿನ ಭೇಟಿ ಎರಡು ವಾರಗಳ ನಂತರ.", "kn-IN")
+        self.assertEqual(result.extracted_data.beneficiary_name, "ಸುನಿತಾ")
+        self.assertEqual(result.extracted_data.observations["pregnancy_month"], 7)
+        self.assertEqual(result.extracted_data.observations["systolic_bp"], 120)
+        self.assertIn("iron_tablets", result.extracted_data.services)
+        self.assertEqual(result.extracted_data.followups[0].due_date, date(2027, 1, 14))
+        self.assertIn("ದೃಢೀಕರಿಸಿ", result.confirmation_text)
+
+    def test_code_mixed_and_explicit_id(self):
+        result = self.extract("Anita, सात months pregnant, BP 120/80, follow-up tomorrow, beneficiary ID 42.", "hi-IN")
+        self.assertEqual(result.extracted_data.beneficiary_id, 42)
+        self.assertEqual(result.extracted_data.observations["pregnancy_month"], 7)
+        self.assertEqual(result.extracted_data.followups[0].due_date, date(2027, 1, 1))
+
+    def test_unicode_hindi_names_preserve_combining_marks_and_words(self):
+        names = ["रीमा", "कविता", "अनन्या देवी"]
+        for name in names:
+            source_name = unicodedata.normalize("NFD", name)
+            result = self.extract(f"{source_name}, age 24, child.")
+            self.assertEqual(result.extracted_data.beneficiary_name, unicodedata.normalize("NFC", name))
+
+    def test_unicode_kannada_names_preserve_combining_marks_and_words(self):
+        names = ["ಮಾಲಾ", "ಕಾವ್ಯ", "ಅನನ್ಯಾ ದೇವಿ"]
+        for name in names:
+            source_name = unicodedata.normalize("NFD", name)
+            result = self.extract(f"{source_name}, age 24, child.")
+            self.assertEqual(result.extracted_data.beneficiary_name, unicodedata.normalize("NFC", name))
+
+    def test_code_mixed_hindi_pregnancy_duration_and_native_numbers(self):
+        result = self.extract("रीमा, सात months pregnant, उम्र २४, BP १२०/८०, next checkup in two weeks.", "hi-IN")
+        self.assertEqual(result.extracted_data.beneficiary_name, "रीमा")
+        self.assertEqual(result.extracted_data.age, 24)
+        self.assertEqual(result.extracted_data.observations["pregnancy_month"], 7)
+        self.assertNotIn("pregnancy_weeks", result.extracted_data.observations)
+        self.assertEqual(result.extracted_data.observations["systolic_bp"], 120)
+
+    def test_code_mixed_kannada_pregnancy_duration_and_native_numbers(self):
+        result = self.extract("ಮಾಲಾ, ಏಳು months pregnant, age 26, BP 120/80, follow-up in two weeks.", "kn-IN")
+        self.assertEqual(result.extracted_data.beneficiary_name, "ಮಾಲಾ")
+        self.assertEqual(result.extracted_data.age, 26)
+        self.assertEqual(result.extracted_data.observations["pregnancy_month"], 7)
+        self.assertNotIn("pregnancy_weeks", result.extracted_data.observations)
+
+    def test_unsupported_indic_name_requests_clarification(self):
+        result = self.extract("BP 120/80, follow-up tomorrow.")
+        self.assertIsNone(result.extracted_data.beneficiary_name)
+        self.assertIn("beneficiary_name", result.missing_fields)
+        self.assertIn("beneficiary_name", result.extracted_data.unresolved_fields)
+        self.assertTrue(result.needs_clarification)
+
+    def test_empty_rejected_and_unsupported_does_not_fabricate(self):
+        with self.assertRaises(Exception):
+            VisitExtractionRequest(transcript="   ")
+        result = self.extract("Some unclear words without a supported visit detail")
+        self.assertIsNone(result.extracted_data.beneficiary_name)
+        self.assertIsNone(result.extracted_data.age)
+        self.assertEqual(result.extracted_data.observations, {})
+        self.assertEqual(result.extracted_data.services, [])
+        self.assertTrue(result.needs_clarification)
+
+    def test_india_current_date_is_used_when_date_is_absent(self):
+        fixed = datetime(2027, 1, 1, 0, 10, tzinfo=ZoneInfo("Asia/Kolkata"))
+        with patch("app.services.extraction_service.datetime") as clock:
+            clock.now.return_value = fixed
+            result = extract_visit(VisitExtractionRequest(transcript="Anita, follow-up tomorrow."))
+        self.assertEqual(result.extracted_data.visit_date, date(2027, 1, 1))
+        self.assertEqual(result.extracted_data.followups[0].due_date, date(2027, 1, 2))
+
+
+class ExtractionApiTests(unittest.TestCase):
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.env = patch.dict(os.environ, {"DATA_DIR": str(Path(self.temp_dir.name))})
+        self.env.start()
+        self.client_context = TestClient(app)
+        self.client = self.client_context.__enter__()
+
+    def tearDown(self):
+        self.client_context.__exit__(None, None, None)
+        self.env.stop()
+        self.temp_dir.cleanup()
+
+    def test_extraction_endpoint_and_no_database_writes(self):
+        response = self.client.post("/api/visits/extract", json={
+            "transcript": "Anita, pregnant, BP 120/80", "visit_date": "2026-12-31",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["mode"], "demo")
+        self.assertIn("clarification_questions", response.json())
+        with get_db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM beneficiaries").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM visits").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM followups").fetchone()[0], 0)
+
+    def test_unresolved_extraction_cannot_be_saved_as_confirmed(self):
+        draft = self.client.post("/api/visits/extract", json={
+            "transcript": "BP 120/80, actually BP 130/85", "visit_date": "2026-12-31",
+        }).json()["extracted_data"]
+        draft["beneficiary_name"] = "Synthetic Person"
+        response = self.client.post("/api/visits", json={
+            "visit": draft, "confirmed": True, "create_beneficiary": True,
+        })
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("unresolved_fields", response.json()["detail"])
+        with get_db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM beneficiaries").fetchone()[0], 0)
+
+    def test_corrected_extraction_draft_can_be_confirmed_and_saved(self):
+        extraction = self.client.post("/api/visits/extract", json={
+            "transcript": "Anita, pregnant, BP 120/80", "visit_date": "2026-12-31",
+        }).json()
+        draft = extraction["extracted_data"]
+        draft["beneficiary_name"] = "Anita Rao"
+        draft["unresolved_fields"] = []
+        saved = self.client.post("/api/visits", json={
+            "visit": draft, "confirmed": True, "create_beneficiary": True,
+        })
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(saved.json()["visit"]["observations"]["systolic_bp"], 120)
+
+    def test_extraction_validation_error(self):
+        response = self.client.post("/api/visits/extract", json={"transcript": " "})
+        self.assertEqual(response.status_code, 422)
+
+
+if __name__ == "__main__":
+    unittest.main()
