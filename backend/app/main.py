@@ -1,9 +1,14 @@
 
 from contextlib import asynccontextmanager
 import os
+from pathlib import Path
+
+from dotenv import load_dotenv
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+
+load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 from app.database.db import get_db, init_db
 from app.routes import router as api_router

@@ -1,22 +1,27 @@
 ﻿"""Keyless, rule-based transcript extraction for explicitly stated visit details."""
 
 from datetime import date, datetime, timedelta
+import logging
 import re
 import unicodedata
 from zoneinfo import ZoneInfo
 from typing import Any
+
+from pydantic import ValidationError
 
 from app.models import (
     ExtractionFieldStatus, ExtractionResponse, FollowupDraft, StructuredVisitDraft,
     VisitExtractionRequest,
 )
 from app.services.clarification_service import clarifications
+from app.services import groq_extraction_service
 from app.services.normalization_service import normalize_transcript, number_value, replace_number_words
 
 
 _INDIA = ZoneInfo("Asia/Kolkata")
 _WORD_NUMBER = r"[\w]+(?:[\s-]+[\w]+){0,2}"
 _NORMALIZED_NUMBER = r"\d+(?:[ -]\d+)?"
+_LOGGER = logging.getLogger(__name__)
 
 
 def _number(raw: str) -> int | float | None:
@@ -412,7 +417,7 @@ def _field_statuses(draft: StructuredVisitDraft, uncertain_fields: set[str]) -> 
     return result
 
 
-def extract_visit(request: VisitExtractionRequest, today: date | None = None) -> ExtractionResponse:
+def _extract_deterministic(request: VisitExtractionRequest, today: date | None = None) -> ExtractionResponse:
     source = normalize_transcript(request.transcript)
     text = replace_number_words(source).casefold()
     visit_date = request.visit_date or today or datetime.now(_INDIA).date()
@@ -493,3 +498,203 @@ def extract_visit(request: VisitExtractionRequest, today: date | None = None) ->
         confirmation_text=confirmation,
         mode="demo",
     )
+
+
+def _path_resolved(path: str, draft: StructuredVisitDraft) -> bool:
+    observations = draft.observations
+    if path == "beneficiary_name":
+        return bool(draft.beneficiary_name)
+    if path == "age":
+        return draft.age is not None
+    if path == "observations.blood_pressure":
+        return observations.get("systolic_bp") is not None and observations.get("diastolic_bp") is not None
+    if path.startswith("observations."):
+        return observations.get(path.split(".", 1)[1]) is not None
+    if path == "services.vaccination":
+        return "vaccination" in draft.services or observations.get("vaccination_status") in {"given", "not_given"}
+    if path == "followups":
+        return bool(draft.followups)
+    return False
+
+
+def _path_uncertain(path: str, statuses: dict[str, ExtractionFieldStatus]) -> bool:
+    if path == "observations.blood_pressure":
+        return any(statuses.get(key) == ExtractionFieldStatus.uncertain for key in (
+            "observations.systolic_bp", "observations.diastolic_bp",
+        ))
+    if path == "services.vaccination":
+        return any(statuses.get(key) == ExtractionFieldStatus.uncertain for key in (
+            "services.vaccination", "observations.vaccination_status",
+        ))
+    return statuses.get(path) == ExtractionFieldStatus.uncertain
+
+
+def _candidate_response(base: ExtractionResponse, candidate: groq_extraction_service.GroqVisitCandidate,
+                        request: VisitExtractionRequest) -> ExtractionResponse:
+    """Merge only literal, field-specific evidence; deterministic extraction stays the fallback."""
+    deterministic_dates = {followup.due_date for followup in base.extracted_data.followups}
+    evidence_failure = groq_extraction_service.candidate_evidence_failure(
+        candidate, request.transcript, deterministic_dates,
+    )
+    if evidence_failure:
+        _LOGGER.warning("Groq extraction fallback reason=unsupported_evidence category=%s", evidence_failure)
+        return base
+    supported_service = any(
+        (quote := candidate.evidence.get(f"services.{service}") or candidate.evidence.get(service))
+        and groq_extraction_service._supports_service(service, quote, request.transcript)
+        for service in candidate.services
+    )
+    scalar_claims = (
+        candidate.beneficiary_name, candidate.age, candidate.category, candidate.village,
+        candidate.systolic_bp, candidate.diastolic_bp, candidate.weight_kg,
+        candidate.temperature_celsius, candidate.pregnancy_month, candidate.pregnancy_weeks,
+        candidate.vaccination_status,
+    )
+    if not any(value is not None for value in scalar_claims) and not supported_service and not candidate.followups and not candidate.conflicts:
+        _LOGGER.warning("Groq extraction fallback reason=no_verified_fields")
+        return base
+    draft = base.extracted_data.model_copy(deep=True)
+    values = {
+        "beneficiary_name": candidate.beneficiary_name,
+        "age": candidate.age,
+        "category": candidate.category,
+        "village": candidate.village,
+        "systolic_bp": candidate.systolic_bp,
+        "diastolic_bp": candidate.diastolic_bp,
+        "weight_kg": candidate.weight_kg,
+        "temperature_celsius": candidate.temperature_celsius,
+        "pregnancy_month": candidate.pregnancy_month,
+        "pregnancy_weeks": candidate.pregnancy_weeks,
+        "vaccination_status": candidate.vaccination_status,
+    }
+    paths = {
+        "beneficiary_name": "beneficiary_name", "age": "age", "category": "category", "village": "village",
+        "systolic_bp": "observations.systolic_bp", "diastolic_bp": "observations.diastolic_bp",
+        "weight_kg": "observations.weight_kg", "temperature_celsius": "observations.temperature_celsius",
+        "pregnancy_month": "observations.pregnancy_month", "pregnancy_weeks": "observations.pregnancy_weeks",
+        "vaccination_status": "observations.vaccination_status",
+    }
+    conflicts = []
+    conflict_path_for = {
+        "beneficiary_name": "beneficiary_name", "age": "age", "category": "category", "village": "village",
+        "systolic_bp": "observations.blood_pressure", "diastolic_bp": "observations.blood_pressure",
+        "weight_kg": "observations.weight_kg", "temperature_celsius": "observations.temperature_celsius",
+        "pregnancy_month": "observations.pregnancy_month", "pregnancy_weeks": "observations.pregnancy_weeks",
+        "vaccination_status": "services.vaccination",
+    }
+    for key, value in values.items():
+        if value is None:
+            continue
+        path = paths[key]
+        if _path_uncertain(path, base.field_status):
+            continue
+        quote = candidate.evidence.get(path) or candidate.evidence.get(key)
+        if quote and groq_extraction_service._supports(key, value, quote, request.transcript):
+            if key in {"beneficiary_name", "age", "category", "village"}:
+                current = getattr(draft, key)
+                if current is None:
+                    setattr(draft, key, value)
+                elif current != value:
+                    conflicts.append(conflict_path_for[key])
+            else:
+                current = draft.observations.get(key)
+                if current is None:
+                    draft.observations[key] = value
+                elif current != value:
+                    conflicts.append(conflict_path_for[key])
+
+    for service in candidate.services:
+        path = f"services.{service}"
+        if base.field_status.get(path) == ExtractionFieldStatus.uncertain:
+            continue
+        quote = candidate.evidence.get(path) or candidate.evidence.get(service)
+        if not quote or not groq_extraction_service._supports_service(service, quote, request.transcript):
+            _LOGGER.warning("Groq extraction field ignored reason=unsupported_service_evidence")
+            continue
+        if service == "vaccination" and draft.observations.get("vaccination_status") == "not_given":
+            conflicts.append("services.vaccination")
+        elif service not in draft.services:
+            draft.services.append(service)
+
+    for followup in candidate.followups:
+        if _path_uncertain("followups", base.field_status):
+            continue
+        if not any(item.due_date == followup.due_date for item in draft.followups):
+            draft.followups.append(FollowupDraft(due_date=followup.due_date, reason="Follow-up"))
+
+    for conflict in candidate.conflicts:
+        if groq_extraction_service._supports_conflict(conflict, request.transcript):
+            conflicts.append(conflict.field)
+    conflicts = list(dict.fromkeys(conflicts))
+
+    # A supported conflict invalidates that value and becomes a server-side blocker.
+    for path in conflicts:
+        if path == "beneficiary_name":
+            draft.beneficiary_name = None
+        elif path == "age":
+            draft.age = None
+        elif path == "category":
+            draft.category = None
+        elif path == "village":
+            draft.village = None
+        elif path == "observations.blood_pressure":
+            draft.observations.pop("systolic_bp", None)
+            draft.observations.pop("diastolic_bp", None)
+        elif path.startswith("observations."):
+            draft.observations.pop(path.split(".", 1)[1], None)
+        elif path == "services.vaccination":
+            draft.observations.pop("vaccination_status", None)
+            draft.services = [service for service in draft.services if service != "vaccination"]
+
+    missing = [path for path in base.missing_fields
+               if _path_uncertain(path, base.field_status) or not _path_resolved(path, draft)]
+    missing.extend(path for path in conflicts if path not in missing)
+    questions_by_field = dict(zip(base.missing_fields, base.clarification_questions))
+    questions = [questions_by_field[path] for path in base.missing_fields if path in missing and path in questions_by_field]
+    new_conflicts = [path for path in conflicts if path not in base.missing_fields]
+    if new_conflicts:
+        _, conflict_questions = clarifications(
+            beneficiary_name=None if "beneficiary_name" in new_conflicts else draft.beneficiary_name,
+            conflicts=new_conflicts, ambiguous=[], language=request.language.value,
+        )
+        questions.extend(conflict_questions)
+
+    draft.unresolved_fields = list(dict.fromkeys(missing))
+    uncertain = {key for key, value in base.field_status.items() if value == ExtractionFieldStatus.uncertain}
+    uncertain.update(conflicts)
+    try:
+        # Revalidate the merged data through the public Pydantic model before returning it.
+        draft = StructuredVisitDraft.model_validate(draft.model_dump(mode="python"))
+    except ValidationError:
+        _LOGGER.warning("Groq extraction fallback reason=merged_output_validation_failed")
+        return base
+    confirmation = _confirmation(request.language.value, draft.beneficiary_name,
+                                 draft.category.value if draft.category else None, draft.age,
+                                 draft.observations, draft.services, draft.followups)
+    if questions:
+        confirmation += " " + " ".join(questions)
+    return ExtractionResponse(
+        extracted_data=draft,
+        field_status=_field_statuses(draft, uncertain),
+        missing_fields=draft.unresolved_fields,
+        clarification_questions=questions,
+        needs_clarification=bool(questions),
+        confirmation_text=confirmation,
+        mode="ai",
+    )
+
+
+def extract_visit(request: VisitExtractionRequest, today: date | None = None) -> ExtractionResponse:
+    """Use Groq when enabled and usable; otherwise preserve keyless deterministic behavior."""
+    base = _extract_deterministic(request, today=today)
+    try:
+        candidate = groq_extraction_service.get_candidate(
+            request.transcript, request.language, base.extracted_data.visit_date,
+        )
+        if candidate is not None:
+            return _candidate_response(base, candidate, request)
+    except Exception:
+        # Provider failures never prevent the deterministic visit flow.
+        _LOGGER.warning("Groq extraction fallback reason=pipeline_error")
+        pass
+    return base

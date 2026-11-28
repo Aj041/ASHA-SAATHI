@@ -15,7 +15,10 @@ from app.main import app
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.env = patch.dict(os.environ, {"DATA_DIR": str(Path(self.temp_dir.name)), "REQUIRE_EXTRACTION_DRAFT": "false"})
+        self.env = patch.dict(os.environ, {
+            "DATA_DIR": str(Path(self.temp_dir.name)), "REQUIRE_EXTRACTION_DRAFT": "false",
+            "AI_ENABLED": "false", "GROQ_API_KEY": "",
+        })
         self.env.start()
         self.client_context = TestClient(app, raise_server_exceptions=False)
         self.client = self.client_context.__enter__()

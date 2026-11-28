@@ -19,6 +19,13 @@ FIXED_TODAY = date(2026, 12, 31)
 
 
 class ExtractionUnitTests(unittest.TestCase):
+    def setUp(self):
+        self.ai_environment = patch.dict(os.environ, {"AI_ENABLED": "false"})
+        self.ai_environment.start()
+
+    def tearDown(self):
+        self.ai_environment.stop()
+
     def extract(self, transcript, language="en-IN", visit_date=None):
         request = VisitExtractionRequest(transcript=transcript, language=language, visit_date=visit_date)
         return extract_visit(request, today=FIXED_TODAY)
@@ -172,7 +179,10 @@ class ExtractionUnitTests(unittest.TestCase):
 class ExtractionApiTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.env = patch.dict(os.environ, {"DATA_DIR": str(Path(self.temp_dir.name)), "REQUIRE_EXTRACTION_DRAFT": "false"})
+        self.env = patch.dict(os.environ, {
+            "DATA_DIR": str(Path(self.temp_dir.name)), "REQUIRE_EXTRACTION_DRAFT": "false",
+            "AI_ENABLED": "false", "GROQ_API_KEY": "",
+        })
         self.env.start()
         self.client_context = TestClient(app)
         self.client = self.client_context.__enter__()

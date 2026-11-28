@@ -229,6 +229,7 @@ npm-debug.log*
 dist/
 
 # Environment variables and secrets
+.env
 .env.*
 !.env.example
 
