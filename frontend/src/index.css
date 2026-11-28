@@ -1,0 +1,23 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Base mobile tweaks & accessibility */
+html, body {
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  -webkit-tap-highlight-color: transparent;
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+}
+
+/* Accessible visible focus states for keyboard users (WCAG 2.1 Focus Visible) */
+:focus-visible {
+  outline: 2px solid #047857; /* emerald-700 high-contrast */
+  outline-offset: 2px;
+}
+
+/* Touch manipulation optimization for mobile responsiveness */
+button, a, input, select, textarea, [role="button"] {
+  touch-action: manipulation;
+}

@@ -1,0 +1,36 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        FRONTEND_REVISION: 0bdb7ea50bb82e89dc3cb132cbb5f1aa5cd716f1
+        VITE_API_BASE_URL: /
+        VITE_USE_MOCKS: "false"
+        VITE_USE_MOCK_API: "false"
+    ports:
+      - "3000:3000"
+    environment:
+      DATA_DIR: /data
+      REQUIRE_EXTRACTION_DRAFT: ${REQUIRE_EXTRACTION_DRAFT:-true}
+      AI_ENABLED: ${AI_ENABLED:-false}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-20b}
+      AI_TIMEOUT_SECONDS: ${AI_TIMEOUT_SECONDS:-8}
+    volumes:
+      - asha_saathi_data:/data
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health', timeout=3)"
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+volumes:
+  asha_saathi_data:
