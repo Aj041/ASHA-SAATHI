@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ASHA Saathi - Pitch Deck (6 Slides)</title>
+  <title>ASHA Saathi - Pitch Deck</title>
   <style>
     :root {
       --primary: #047857;
@@ -47,6 +47,112 @@
       overflow: hidden;
     }
 
+    /* TITLE SLIDE HERO STYLING */
+    .slide-title-hero {
+      background: linear-gradient(135deg, #064e3b 0%, #047857 55%, #0f766e 100%);
+      color: #ffffff;
+      justify-content: space-between;
+    }
+
+    .slide-title-hero .hero-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .slide-title-hero .hero-badge {
+      font-size: 13px;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: #a7f3d0;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid rgba(167, 243, 208, 0.35);
+      padding: 8px 18px;
+      border-radius: 9999px;
+      display: inline-block;
+    }
+
+    .slide-title-hero .hero-middle {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      margin-top: 10px;
+    }
+
+    .slide-title-hero .main-headline {
+      font-size: 54px;
+      font-weight: 900;
+      line-height: 1.1;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+    }
+
+    .slide-title-hero .main-headline span {
+      color: #6ee7b7;
+      font-weight: 700;
+      font-size: 38px;
+      margin-left: 12px;
+    }
+
+    .slide-title-hero .sub-headline {
+      font-size: 24px;
+      font-weight: 500;
+      line-height: 1.35;
+      color: #d1fae5;
+      max-width: 900px;
+    }
+
+    .hero-features {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 16px;
+      margin-top: 24px;
+    }
+
+    .hero-feature-card {
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      backdrop-filter: blur(8px);
+      padding: 16px 18px;
+      border-radius: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .hero-feature-card strong {
+      font-size: 15px;
+      font-weight: 700;
+      color: #ffffff;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .hero-feature-card span {
+      font-size: 13px;
+      color: #a7f3d0;
+      line-height: 1.35;
+    }
+
+    .slide-title-hero .slide-footer {
+      border-top: 1px solid rgba(255, 255, 255, 0.2);
+    }
+
+    .slide-title-hero .speaker-note {
+      color: #cbd5e1;
+    }
+
+    .slide-title-hero .speaker-note strong {
+      color: #f1f5f9;
+    }
+
+    .slide-title-hero .brand-tag {
+      color: #a7f3d0;
+    }
+
+    /* STANDARD SLIDE STYLING */
     .slide-header {
       display: flex;
       justify-content: space-between;
@@ -201,6 +307,49 @@
   </style>
 </head>
 <body>
+
+  <!-- TITLE SLIDE (COVER) -->
+  <div class="slide slide-title-hero">
+    <div class="hero-top">
+      <div class="hero-badge">Healthcare Technology • Frontline AI</div>
+      <div class="hero-badge">Cover Slide</div>
+    </div>
+    
+    <div class="hero-middle">
+      <h1 class="main-headline">
+        ASHA Saathi <span>(आशा साथी / ಆಶಾ ಸಾಥಿ)</span>
+      </h1>
+      <p class="sub-headline">
+        Voice-First Documentation & Follow-Up Companion for Frontline Community Health Workers
+      </p>
+
+      <div class="hero-features">
+        <div class="hero-feature-card">
+          <strong>🎙️ Multilingual Voice</strong>
+          <span>Code-mixed Hindi, Kannada & Indian English with medical acronym harmonization</span>
+        </div>
+        <div class="hero-feature-card">
+          <strong>🛡️ Worker-in-the-Loop</strong>
+          <span>Transparent tap-to-edit audit; zero silent defaults or auto-commits</span>
+        </div>
+        <div class="hero-feature-card">
+          <strong>⚙️ Dual Extraction</strong>
+          <span>Zero-cost keyless deterministic baseline + optional Groq LLM acceleration</span>
+        </div>
+        <div class="hero-feature-card">
+          <strong>📦 Single-Port Docker</strong>
+          <span>Self-contained local deployment with persistent SQLite storage</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="slide-footer">
+      <div class="speaker-note">
+        <strong>Speaker Note:</strong> "Welcome. We are presenting ASHA Saathi—a voice-first mobile companion designed to give India's one million frontline community health workers their evenings back."
+      </div>
+      <div class="brand-tag">NATIONAL HEALTH MISSION ALIGNED</div>
+    </div>
+  </div>
 
   <!-- SLIDE 1 -->
   <div class="slide">

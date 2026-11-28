@@ -1,8 +1,22 @@
-# ASHA Saathi: Pitch Deck Content (Six Slides)
+# ASHA Saathi: Pitch Deck Content
 
-> **Document Purpose:** Real text content for the required six-slide pitch deck PDF.
-> **Formatting:** Each slide contains an exact Title, 3 to 5 concise bullet points, and an explicit one-line Speaker Note.
+> **Document Purpose:** Real text content for the required pitch deck PDF.
+> **Formatting:** Each slide contains an exact Title, concise bullet points, and an explicit one-line Speaker Note.
 > **Honesty & Verification Constraints:** Zero invented statistics, partnerships, or unproven clinical outcomes.
+
+---
+
+## Title Slide: Cover
+
+### Title: ASHA Saathi (आशा साथी / ಆಶಾ ಸಾಥಿ)
+**Subtitle:** Voice-First Documentation & Follow-Up Companion for Frontline Community Health Workers
+
+- **The Vision:** Transforming exhausting daily manual paperwork into a thirty-second voice verification for India's 1,000,000+ ASHA workers.
+- **Language Inclusivity:** Code-mixed Hinglish, Kannada, and Indian English with medical acronym harmonization (BP, ANC, PNC, IFA, kg).
+- **Worker-in-the-Loop Safeguard:** Transparent draft extraction with tap-to-edit correction; zero silent defaults and no automatic record committing.
+- **Pragmatic Architecture:** Offline-resilient drafts, zero-cost keyless deterministic extraction default, optional Groq LLM acceleration, single-port Docker container.
+
+> **Speaker Note:** "Welcome. We are presenting ASHA Saathi—a voice-first mobile companion designed to give India's one million frontline community health workers their evenings back."
 
 ---
 
