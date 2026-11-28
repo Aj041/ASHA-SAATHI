@@ -103,6 +103,7 @@ export const MOCK_BENEFICIARIES = [
     village_or_ward: 'Sample Village, Ward 4',
     created_at: '2026-11-28T10:00:00',
     contact_phone: '+91 98765 11101',
+    last_visit_date: '2026-11-20',
   },
   {
     id: 2,
@@ -113,6 +114,7 @@ export const MOCK_BENEFICIARIES = [
     village_or_ward: 'Rampur Village, Ward 2',
     created_at: '2026-11-20T10:00:00',
     contact_phone: '+91 98765 11102',
+    last_visit_date: '2026-11-18',
   },
   {
     id: 3,
@@ -123,6 +125,18 @@ export const MOCK_BENEFICIARIES = [
     village_or_ward: 'Rampur Village, Ward 3',
     created_at: '2026-11-10T10:00:00',
     contact_phone: '+91 98765 11103',
+    last_visit_date: '2026-11-10',
+  },
+  {
+    id: 4,
+    name: 'Sunita Devi',
+    age: 24,
+    category: 'pregnant',
+    village: 'Rampur Village',
+    village_or_ward: 'Rampur Village, Ward 4',
+    created_at: '2026-11-05T10:00:00',
+    contact_phone: '+91 98765 11104',
+    last_visit_date: '2026-11-15',
   },
 ];
 
@@ -160,6 +174,28 @@ export const MOCK_FOLLOWUPS = [
 ];
 
 export const MOCK_BENEFICIARY_HISTORY = {
+  4: {
+    beneficiary: MOCK_BENEFICIARIES[3],
+    visits: [
+      {
+        id: 10,
+        beneficiary_id: 4,
+        visit_date: '2026-11-15',
+        transcript: 'Visited Sunita Devi for ANC routine checkup.',
+        language: 'en-IN',
+        observations: {
+          systolic_bp: 120,
+          diastolic_bp: 80,
+          weight_kg: 52.0,
+        },
+        services: ['counselling', 'ifa_tablets'],
+        notes: null,
+        confirmed: true,
+        created_at: '2026-11-15T11:00:00',
+        followups: [],
+      },
+    ],
+  },
   1: {
     beneficiary: MOCK_BENEFICIARIES[0],
     visits: [

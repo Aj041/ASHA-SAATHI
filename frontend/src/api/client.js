@@ -16,11 +16,12 @@ import {
   MOCK_BENEFICIARIES,
   MOCK_FOLLOWUPS,
   MOCK_BENEFICIARY_HISTORY,
-} from './contract';
-import { extractStructuredVisitFromTranscript } from '../utils/codeSwitchParser';
+} from './contract.js';
+import { extractStructuredVisitFromTranscript } from '../utils/codeSwitchParser.js';
 
-const BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
-const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
+const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : (typeof process !== 'undefined' ? process.env : {});
+const BASE_URL = (env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const USE_MOCKS = env.VITE_USE_MOCKS === 'false' ? false : true;
 
 // In-memory mock storage for stateful mock updates during a session
 let mockFollowups = [...MOCK_FOLLOWUPS];
@@ -342,16 +343,24 @@ export async function getBeneficiaries(query = '') {
   if (USE_MOCKS) {
     await new Promise((resolve) => setTimeout(resolve, 250));
     if (!query) {
-      return MOCK_BENEFICIARIES;
+      return MOCK_BENEFICIARIES.map((b) => ({
+        ...b,
+        village_or_ward: b.village || b.village_or_ward || 'Rampur Village',
+        last_visit_date: b.last_visit_date || (b.created_at ? b.created_at.slice(0, 10) : 'None recorded'),
+      }));
     }
-    const lowerQuery = String(query).toLowerCase();
+    const lowerQuery = String(query).toLowerCase().trim();
     return MOCK_BENEFICIARIES.filter(
       (b) =>
         (b.name && b.name.toLowerCase().includes(lowerQuery)) ||
         String(b.id).toLowerCase().includes(lowerQuery) ||
         (b.village && b.village.toLowerCase().includes(lowerQuery)) ||
         (b.village_or_ward && b.village_or_ward.toLowerCase().includes(lowerQuery))
-    );
+    ).map((b) => ({
+      ...b,
+      village_or_ward: b.village || b.village_or_ward || 'Rampur Village',
+      last_visit_date: b.last_visit_date || (b.created_at ? b.created_at.slice(0, 10) : 'None recorded'),
+    }));
   }
 
   // Backend accepts both 'name' and 'q' as aliases
@@ -359,10 +368,11 @@ export async function getBeneficiaries(query = '') {
     ? `/api/beneficiaries?name=${encodeURIComponent(query)}&q=${encodeURIComponent(query)}`
     : '/api/beneficiaries';
   const records = await request(endpoint);
-  // Ensure both village and village_or_ward are present for UI display
+  // Ensure village, village_or_ward, and last_visit_date are present for UI display
   return (Array.isArray(records) ? records : []).map((b) => ({
     ...b,
     village_or_ward: b.village || b.village_or_ward || 'Rampur Village',
+    last_visit_date: b.last_visit_date || (b.created_at ? b.created_at.slice(0, 10) : 'None recorded'),
   }));
 }
 

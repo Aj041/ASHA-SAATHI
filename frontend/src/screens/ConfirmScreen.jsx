@@ -19,6 +19,16 @@ import ClarificationPanel, { clearFieldBlocker } from '../features/clarification
  * 6. Missing values are skipped, never read as zero.
  * 7. Cancelling an edit leaves the old value untouched.
  * 8. NO spoken correction or re-recording flows.
+ *
+ * PROMPT 2.4 REQUIREMENTS (Beneficiary Match and Selection):
+ * 1. Search using the extracted beneficiary name. Show matches with name, village or ward, and last visit date.
+ * 2. Worker must either select an existing record or tap "Create new beneficiary". If any match exists, show a warning that similar records exist. Never merge or choose automatically.
+ * 3. Read the name back (TTS plus visible text) and ask the worker to confirm.
+ * 4. Handle no matches, search failure (retry), and a missing name (the worker must type one).
+ * 5. Acceptance test:
+ *    - Searching for "Sunita" in mock mode returns matches, and worker can select one or create new.
+ *    - Real mode with backend stopped shows an error and retry.
+ * 6. DO NOT: Assume backend returns duplicate flag; rely strictly on matches.
  */
 
 export default function ConfirmScreen() {
@@ -65,11 +75,6 @@ export default function ConfirmScreen() {
   const [editingFieldKey, setEditingFieldKey] = useState(null);
   const [editInputValue, setEditInputValue] = useState('');
 
-  // Duplicate Beneficiary Detection State
-  const [matchingBeneficiaries, setMatchingBeneficiaries] = useState([]);
-  const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState(null);
-  const [isExplicitNewBeneficiary, setIsExplicitNewBeneficiary] = useState(false);
-
   // 1. Authoritative Backend Extraction on Mount
   const performExtraction = useCallback(async () => {
     setLoading(true);
@@ -92,19 +97,6 @@ export default function ConfirmScreen() {
           // Reset edits and reviews on fresh extraction
           setEditedValues({});
           setReviewedFields({});
-
-          // Check for duplicate beneficiaries if name exists
-          const beneficiaryName = response.fields.beneficiary_name?.value;
-          if (beneficiaryName) {
-            try {
-              const matches = await getBeneficiaries(beneficiaryName);
-              if (Array.isArray(matches) && matches.length > 0) {
-                setMatchingBeneficiaries(matches);
-              }
-            } catch {
-              // Non-blocking beneficiary lookup
-            }
-          }
         }
       }
     } catch (err) {
@@ -135,6 +127,9 @@ export default function ConfirmScreen() {
     setReviewedFields({});
     setClarificationQuestions([]);
     setUnresolvedFields([]);
+    setIsBeneficiaryConfirmed(false);
+    setSelectedBeneficiaryId(null);
+    setIsExplicitNewBeneficiary(false);
   };
 
   // 2. Computed Active Fields View Model (Merges extracted + editedValues + reviewedFields)
@@ -223,7 +218,103 @@ export default function ConfirmScreen() {
     setEditInputValue('');
   };
 
-  // 6. TTS Read-Back Toggle
+  // 6. Beneficiary Matching & Selection State (Prompt 2.4)
+  const [matchingBeneficiaries, setMatchingBeneficiaries] = useState([]);
+  const [beneficiarySearchLoading, setBeneficiarySearchLoading] = useState(false);
+  const [beneficiarySearchError, setBeneficiarySearchError] = useState(null);
+  const [hasSearchedBeneficiary, setHasSearchedBeneficiary] = useState(false);
+  const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState(null);
+  const [isExplicitNewBeneficiary, setIsExplicitNewBeneficiary] = useState(false);
+  const [isBeneficiaryConfirmed, setIsBeneficiaryConfirmed] = useState(false);
+  const [missingNameInput, setMissingNameInput] = useState('');
+
+  const currentBeneficiaryName = activeFields.beneficiary_name?.value;
+  const isNameMissing = !currentBeneficiaryName || activeFields.beneficiary_name?.status === 'missing';
+
+  // Selected Beneficiary Object
+  const selectedBeneficiary = useMemo(() => {
+    if (!selectedBeneficiaryId) return null;
+    return matchingBeneficiaries.find((b) => b.id === selectedBeneficiaryId) || null;
+  }, [selectedBeneficiaryId, matchingBeneficiaries]);
+
+  // Beneficiary Search Operation (GET /api/beneficiaries with name and q)
+  const lookupBeneficiaries = useCallback(async (name) => {
+    if (!name || typeof name !== 'string' || !name.trim()) {
+      setMatchingBeneficiaries([]);
+      setHasSearchedBeneficiary(false);
+      setBeneficiarySearchError(null);
+      setSelectedBeneficiaryId(null);
+      setIsExplicitNewBeneficiary(false);
+      setIsBeneficiaryConfirmed(false);
+      return;
+    }
+
+    setBeneficiarySearchLoading(true);
+    setBeneficiarySearchError(null);
+
+    try {
+      const results = await getBeneficiaries(name.trim());
+      const matches = Array.isArray(results) ? results : [];
+      setMatchingBeneficiaries(matches);
+      setHasSearchedBeneficiary(true);
+
+      if (matches.length === 0) {
+        // No matches found -> Default to creating new beneficiary
+        setIsExplicitNewBeneficiary(true);
+        setSelectedBeneficiaryId(null);
+      } else {
+        // Similar records exist -> Worker must explicitly choose! Never choose or merge automatically.
+        setIsExplicitNewBeneficiary(false);
+        setSelectedBeneficiaryId(null);
+      }
+    } catch (err) {
+      setBeneficiarySearchError(
+        err.message || 'Could not connect to beneficiary search service. Please check backend connection.'
+      );
+      setMatchingBeneficiaries([]);
+      setHasSearchedBeneficiary(true);
+    } finally {
+      setBeneficiarySearchLoading(false);
+    }
+  }, []);
+
+  // Trigger search on mount and whenever beneficiary name changes
+  useEffect(() => {
+    if (!loading && !extractionError) {
+      if (currentBeneficiaryName && currentBeneficiaryName.trim()) {
+        lookupBeneficiaries(currentBeneficiaryName.trim());
+      } else {
+        setMatchingBeneficiaries([]);
+        setHasSearchedBeneficiary(false);
+        setBeneficiarySearchError(null);
+        setSelectedBeneficiaryId(null);
+        setIsExplicitNewBeneficiary(false);
+        setIsBeneficiaryConfirmed(false);
+      }
+    }
+  }, [currentBeneficiaryName, loading, extractionError, lookupBeneficiaries]);
+
+  // Spoken Beneficiary Name Read-Back (TTS)
+  const handleReadBeneficiaryName = () => {
+    if (isSpeaking) {
+      cancelSpeech();
+      return;
+    }
+    const name = currentBeneficiaryName || 'Unstated beneficiary';
+    let textToSpeak = '';
+    if (selectedBeneficiary) {
+      textToSpeak = `Beneficiary: ${selectedBeneficiary.name}, record ID ${selectedBeneficiary.id}, ${selectedBeneficiary.village_or_ward || selectedBeneficiary.village}. Please confirm if this is the correct person.`;
+    } else if (isExplicitNewBeneficiary) {
+      textToSpeak = `Beneficiary: ${name}, new beneficiary profile. Please confirm if this is the correct person.`;
+    } else if (matchingBeneficiaries.length > 0) {
+      textToSpeak = `Beneficiary: ${name}. Similar records exist in the database. Please select an existing profile or choose to create a new profile, then confirm.`;
+    } else {
+      textToSpeak = `Beneficiary: ${name}. Please confirm this beneficiary name.`;
+    }
+    speak(textToSpeak, selectedLanguage.synthesisCode);
+  };
+
+  // 7. TTS Read-Back Toggle
   const handleToggleReadAloud = () => {
     if (isSpeaking) {
       cancelSpeech();
@@ -232,7 +323,7 @@ export default function ConfirmScreen() {
     }
   };
 
-  // 7. Cancel Draft Action (A cancelled draft is never saved)
+  // 8. Cancel Draft Action (A cancelled draft is never saved)
   const handleCancelDraft = () => {
     const confirmed = window.confirm(
       'Are you sure you want to cancel this visit draft? All extracted information will be discarded and never saved.'
@@ -244,26 +335,50 @@ export default function ConfirmScreen() {
     }
   };
 
-  // 8. Confirm & Save Record Action
+  // 9. Confirm & Save Record Action
   const handleConfirmAndSave = async () => {
     cancelSpeech();
 
-    // Guard: Uncertain fields must be reviewed first
+    // Guard 1: Beneficiary name required
+    if (isNameMissing) {
+      alert('Beneficiary name is missing. Please enter a beneficiary name before confirming.');
+      return;
+    }
+
+    // Guard 2: Beneficiary search error
+    if (beneficiarySearchError) {
+      alert('Please resolve the beneficiary lookup error or retry search before saving.');
+      return;
+    }
+
+    // Guard 3: Duplicate resolution required if matches exist
+    if (matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary) {
+      alert('Similar beneficiaries exist. Please select an existing beneficiary or choose "Create as New Beneficiary Profile" before saving.');
+      return;
+    }
+
+    // Guard 4: Worker beneficiary identity confirmation
+    if (!isBeneficiaryConfirmed) {
+      alert('Please verify and confirm the beneficiary identity using the confirmation checkbox below.');
+      return;
+    }
+
+    // Guard 5: Uncertain fields review
     if (unreviewedUncertainFields.length > 0) {
       alert(`Please review the marked uncertain field (${unreviewedUncertainFields[0]}) before saving.`);
       return;
     }
 
-    // Guard: Duplicate resolution required if matches exist
-    if (matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary) {
-      alert('Please select an existing beneficiary or choose "Create as New Beneficiary" before saving.');
+    // Guard 6: Clarifications review
+    if (unresolvedFields.length > 0) {
+      alert(`Please resolve clarification items (${unresolvedFields.join(', ')}) before saving.`);
       return;
     }
 
     setDataState('draft');
     setSaveError(null);
 
-    const isNew = !selectedBeneficiaryId;
+    const isNew = Boolean(isExplicitNewBeneficiary || !selectedBeneficiaryId);
     const existingId = selectedBeneficiaryId ? parseInt(selectedBeneficiaryId, 10) : null;
 
     const confirmedFields = {};
@@ -309,9 +424,9 @@ export default function ConfirmScreen() {
       visit: {
         ...(existingId ? { beneficiary_id: existingId } : {}),
         beneficiary_name: confirmedFields.beneficiary_name || 'Beneficiary',
-        age: confirmedFields.age ? parseInt(confirmedFields.age, 10) : null,
-        category: confirmedFields.visit_type?.toLowerCase().includes('anc') ? 'pregnant' : 'other',
-        village: confirmedFields.village || 'Rampur Village',
+        age: confirmedFields.age ? parseInt(confirmedFields.age, 10) : (selectedBeneficiary?.age || null),
+        category: confirmedFields.visit_type?.toLowerCase().includes('anc') ? 'pregnant' : (selectedBeneficiary?.category || 'other'),
+        village: selectedBeneficiary?.village || selectedBeneficiary?.village_or_ward || confirmedFields.village || 'Rampur Village',
         visit_date: confirmedFields.visit_date || new Date().toISOString().split('T')[0],
         language: languageCode || 'en-IN',
         transcript: originalTranscript,
@@ -460,75 +575,235 @@ export default function ConfirmScreen() {
         </div>
       )}
 
-      {/* 7. Duplicate Beneficiary Resolver */}
-      {!extractionError && matchingBeneficiaries.length > 0 && (
-        <div className="bg-indigo-50 border-2 border-indigo-200 rounded-xl p-3 text-xs space-y-2 shadow-xs">
+      {/* 7. Beneficiary Match, Selection & Worker Confirmation (Prompt 2.4) */}
+      {!extractionError && !loading && (
+        <div className="bg-white border-2 border-indigo-200 rounded-2xl p-4 text-xs space-y-3.5 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="font-bold text-indigo-900 flex items-center gap-1.5">
-              <span>👥</span> Existing Beneficiary Matches Found:
+            <span className="font-bold text-indigo-950 flex items-center gap-2 text-sm">
+              <span>👥</span> Beneficiary Match & Selection
             </span>
-            <span className="text-[10px] bg-indigo-200 text-indigo-900 px-2 py-0.5 rounded font-semibold">
-              Action Required
+            <span className="text-[10px] bg-indigo-100 text-indigo-900 border border-indigo-300 px-2 py-0.5 rounded-full font-bold uppercase tracking-wider">
+              Prompt 2.4
             </span>
           </div>
-          <p className="text-[11px] text-indigo-800">
-            Similar beneficiaries exist in database. Pick the matching person or explicitly register as a new beneficiary:
-          </p>
-          <div className="space-y-1.5">
-            {matchingBeneficiaries.map((b) => (
-              <label
-                key={b.id}
-                className={`flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
-                  selectedBeneficiaryId === b.id
-                    ? 'bg-indigo-600 text-white border-indigo-600'
-                    : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100'
-                }`}
-              >
-                <div className="flex items-center gap-2">
-                  <input
-                    type="radio"
-                    name="beneficiary_match"
-                    checked={selectedBeneficiaryId === b.id}
-                    onChange={() => {
-                      setSelectedBeneficiaryId(b.id);
-                      setIsExplicitNewBeneficiary(false);
-                    }}
-                    className="accent-indigo-600"
-                  />
-                  <div>
-                    <p className="font-semibold">{b.name} (#{b.id})</p>
-                    <p className={`text-[10px] ${selectedBeneficiaryId === b.id ? 'text-indigo-100' : 'text-slate-500'}`}>
-                      {b.village || b.village_or_ward} • {b.category}
-                    </p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-bold">Use Existing</span>
-              </label>
-            ))}
 
-            <label
-              className={`flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
-                isExplicitNewBeneficiary
-                  ? 'bg-indigo-600 text-white border-indigo-600'
-                  : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100'
-              }`}
-            >
-              <div className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="beneficiary_match"
-                  checked={isExplicitNewBeneficiary}
-                  onChange={() => {
-                    setIsExplicitNewBeneficiary(true);
-                    setSelectedBeneficiaryId(null);
-                  }}
-                  className="accent-indigo-600"
-                />
-                <span className="font-semibold">➕ Create as New Beneficiary Profile</span>
+          {/* 7a. Missing Name Handling */}
+          {isNameMissing && (
+            <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 text-xs space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-amber-950 flex items-center gap-1.5">
+                  <span>⚠️</span> Beneficiary Name Missing
+                </span>
+                <span className="text-[10px] bg-amber-200 text-amber-900 px-2 py-0.5 rounded font-bold uppercase">
+                  Action Required
+                </span>
               </div>
-              <span className="text-[10px] font-bold">New Record</span>
-            </label>
-          </div>
+              <p className="text-[11px] text-amber-900 leading-relaxed">
+                Beneficiary name was not mentioned in the audio transcript. Please type a name to search existing database records or create a new profile:
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={missingNameInput}
+                  onChange={(e) => setMissingNameInput(e.target.value)}
+                  placeholder="Type beneficiary name (e.g. Sunita Devi)..."
+                  className="flex-1 p-2 text-xs border border-amber-400 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-amber-500 font-sans"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (missingNameInput.trim()) {
+                      handleSaveEdit('beneficiary_name', missingNameInput.trim());
+                      setMissingNameInput('');
+                    }
+                  }}
+                  disabled={!missingNameInput.trim()}
+                  className="px-3.5 py-1.5 bg-amber-800 hover:bg-amber-900 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition-colors shadow-xs"
+                >
+                  Set Name & Search
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* 7b. Beneficiary Search Loading State */}
+          {beneficiarySearchLoading && (
+            <div className="p-3 bg-indigo-50/60 rounded-xl flex items-center gap-2.5 text-indigo-900 text-xs">
+              <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
+              <span>Searching database for matching beneficiaries with name "<strong>{currentBeneficiaryName}</strong>"...</span>
+            </div>
+          )}
+
+          {/* 7c. Beneficiary Search Failure & Retry State */}
+          {beneficiarySearchError && (
+            <div className="bg-red-50 border-2 border-red-300 rounded-xl p-3.5 text-xs text-red-900 space-y-2 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold flex items-center gap-1.5">
+                  <span>❌</span> Beneficiary Lookup Failed
+                </span>
+                <span className="text-[10px] bg-red-200 text-red-900 px-2 py-0.5 rounded font-bold">
+                  Service Error
+                </span>
+              </div>
+              <p className="text-[11px] text-red-700 leading-relaxed">{beneficiarySearchError}</p>
+              <button
+                type="button"
+                onClick={() => lookupBeneficiaries(currentBeneficiaryName)}
+                className="px-3.5 py-1.5 bg-red-700 hover:bg-red-800 text-white font-bold rounded-lg text-xs transition-colors shadow-xs"
+              >
+                🔄 Retry Beneficiary Search
+              </button>
+            </div>
+          )}
+
+          {/* 7d. Similar Records Found - Worker Choice (Select Existing vs Create New) */}
+          {!beneficiarySearchLoading && !beneficiarySearchError && matchingBeneficiaries.length > 0 && (
+            <div className="bg-indigo-50/80 border border-indigo-200 rounded-xl p-3.5 space-y-2.5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-indigo-950 flex items-center gap-1.5">
+                  <span>⚠️</span> Similar Records Exist in Database
+                </span>
+                <span className="text-[10px] bg-amber-200 text-amber-950 px-2 py-0.5 rounded font-bold uppercase tracking-wider">
+                  Worker Selection Required
+                </span>
+              </div>
+              <p className="text-[11px] text-indigo-900 leading-relaxed">
+                Found {matchingBeneficiaries.length} matching profile(s). Select an existing person or explicitly choose "Create as New Beneficiary Profile". Records are never merged automatically.
+              </p>
+
+              <div className="space-y-2 pt-1">
+                {matchingBeneficiaries.map((b) => (
+                  <label
+                    key={b.id}
+                    className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                      selectedBeneficiaryId === b.id
+                        ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm'
+                        : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100/70'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <input
+                        type="radio"
+                        name="beneficiary_selection"
+                        checked={selectedBeneficiaryId === b.id}
+                        onChange={() => {
+                          setSelectedBeneficiaryId(b.id);
+                          setIsExplicitNewBeneficiary(false);
+                          setIsBeneficiaryConfirmed(false);
+                        }}
+                        className="accent-indigo-600 w-4 h-4"
+                      />
+                      <div>
+                        <p className="font-bold text-xs">{b.name} <span className={selectedBeneficiaryId === b.id ? 'text-indigo-200' : 'text-slate-500'}>(#{b.id})</span></p>
+                        <p className={`text-[10px] mt-0.5 ${selectedBeneficiaryId === b.id ? 'text-indigo-100' : 'text-slate-500'}`}>
+                          Village: {b.village_or_ward || b.village} • Last visit: {b.last_visit_date || 'None recorded'}
+                        </p>
+                      </div>
+                    </div>
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
+                      selectedBeneficiaryId === b.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                    }`}>
+                      Use Existing
+                    </span>
+                  </label>
+                ))}
+
+                {/* Explicit Option: Create New Beneficiary */}
+                <label
+                  className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                    isExplicitNewBeneficiary
+                      ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm'
+                      : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100/70'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="radio"
+                      name="beneficiary_selection"
+                      checked={isExplicitNewBeneficiary}
+                      onChange={() => {
+                        setIsExplicitNewBeneficiary(true);
+                        setSelectedBeneficiaryId(null);
+                        setIsBeneficiaryConfirmed(false);
+                      }}
+                      className="accent-indigo-600 w-4 h-4"
+                    />
+                    <div>
+                      <p className="font-bold text-xs">➕ Create as New Beneficiary Profile</p>
+                      <p className={`text-[10px] mt-0.5 ${isExplicitNewBeneficiary ? 'text-indigo-100' : 'text-slate-500'}`}>
+                        Do not link to any existing record; register a fresh profile for "{currentBeneficiaryName}"
+                      </p>
+                    </div>
+                  </div>
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
+                    isExplicitNewBeneficiary ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
+                  }`}>
+                    New Record
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
+
+          {/* 7e. No Matches Found State */}
+          {!beneficiarySearchLoading && !beneficiarySearchError && hasSearchedBeneficiary && matchingBeneficiaries.length === 0 && currentBeneficiaryName && (
+            <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 text-xs space-y-1 shadow-xs">
+              <div className="flex items-center justify-between text-emerald-950 font-bold">
+                <span className="flex items-center gap-1.5">
+                  <span>✓</span> No Prior Records Found
+                </span>
+                <span className="text-[10px] bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded font-bold uppercase tracking-wider">
+                  New Beneficiary
+                </span>
+              </div>
+              <p className="text-[11px] text-emerald-900">
+                No existing database records match "<strong>{currentBeneficiaryName}</strong>". This visit will register a new beneficiary upon saving.
+              </p>
+            </div>
+          )}
+
+          {/* 7f. Read-Back & Worker Confirmation (Visible + TTS Audio) */}
+          {!isNameMissing && !beneficiarySearchLoading && (selectedBeneficiaryId || isExplicitNewBeneficiary || matchingBeneficiaries.length === 0) && (
+            <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 text-xs space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-indigo-950 text-[11px] uppercase tracking-wider">
+                  Beneficiary Identity Confirmation
+                </span>
+                <button
+                  type="button"
+                  onClick={handleReadBeneficiaryName}
+                  className="flex items-center gap-1 text-[11px] bg-indigo-700 hover:bg-indigo-800 text-white font-bold px-2.5 py-1 rounded-lg transition-colors shadow-xs"
+                >
+                  <span>{isSpeaking ? '⏹️ Stop' : '🔊 Read Name Aloud'}</span>
+                </button>
+              </div>
+
+              <div className="bg-white p-2.5 rounded-lg border border-indigo-200 text-xs text-slate-800 space-y-0.5">
+                <p>
+                  <span className="font-semibold text-slate-600">Beneficiary:</span>{' '}
+                  <strong className="text-slate-900">{selectedBeneficiary ? selectedBeneficiary.name : currentBeneficiaryName}</strong>
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  <span className="font-semibold text-slate-600">Resolution:</span>{' '}
+                  {selectedBeneficiary
+                    ? `Linked to existing profile #${selectedBeneficiary.id} (${selectedBeneficiary.village_or_ward || selectedBeneficiary.village})`
+                    : 'Registering as a new beneficiary profile in database'}
+                </p>
+              </div>
+
+              <label className="flex items-start gap-2 cursor-pointer pt-0.5">
+                <input
+                  type="checkbox"
+                  checked={isBeneficiaryConfirmed}
+                  onChange={(e) => setIsBeneficiaryConfirmed(e.target.checked)}
+                  className="w-4 h-4 text-indigo-600 rounded border-indigo-300 focus:ring-indigo-500 mt-0.5 cursor-pointer"
+                />
+                <span className="text-[11px] font-semibold text-indigo-950 leading-relaxed select-none">
+                  Worker Confirmation: I confirm that this visit record belongs to {selectedBeneficiary ? `${selectedBeneficiary.name} (#${selectedBeneficiary.id})` : `${currentBeneficiaryName} (New Profile)`}.
+                </span>
+              </label>
+            </div>
+          )}
         </div>
       )}
 
@@ -708,19 +983,44 @@ export default function ConfirmScreen() {
             </div>
           )}
 
-          {/* 10. Action Buttons (Gated by uncertain fields review) */}
+          {/* 10. Action Buttons (Gated by uncertain review, beneficiary selection & confirmation) */}
           <div className="pt-2 flex flex-col gap-2">
             <button
               type="button"
               onClick={handleConfirmAndSave}
-              disabled={loading || unreviewedUncertainFields.length > 0}
+              disabled={
+                loading ||
+                isNameMissing ||
+                beneficiarySearchLoading ||
+                Boolean(beneficiarySearchError) ||
+                (matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary) ||
+                !isBeneficiaryConfirmed ||
+                unreviewedUncertainFields.length > 0 ||
+                unresolvedFields.length > 0
+              }
               className={`w-full flex items-center justify-center font-bold py-3 px-4 rounded-xl text-xs min-h-[48px] shadow-sm transition-colors ${
-                unreviewedUncertainFields.length > 0
+                isNameMissing
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                  : beneficiarySearchError
+                  ? 'bg-red-600 hover:bg-red-700 text-white cursor-pointer'
+                  : matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary
+                  ? 'bg-indigo-600 hover:bg-indigo-700 text-white cursor-pointer'
+                  : !isBeneficiaryConfirmed
+                  ? 'bg-indigo-700 hover:bg-indigo-800 text-white cursor-pointer'
+                  : unreviewedUncertainFields.length > 0
                   ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
                   : 'bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-40 disabled:cursor-not-allowed'
               }`}
             >
-              {unreviewedUncertainFields.length > 0
+              {isNameMissing
+                ? '⚠️ Enter Beneficiary Name Above Before Saving'
+                : beneficiarySearchError
+                ? '❌ Resolve Beneficiary Search Error Before Saving'
+                : matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary
+                ? '👥 Select Existing Beneficiary or Create New Above'
+                : !isBeneficiaryConfirmed
+                ? '☑️ Confirm Beneficiary Identity Above Before Saving'
+                : unreviewedUncertainFields.length > 0
                 ? `⚠️ Review Uncertain Field (${unreviewedUncertainFields[0]}) Before Saving`
                 : t('btn_confirm_save')}
             </button>
