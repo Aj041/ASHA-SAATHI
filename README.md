@@ -29,7 +29,7 @@ uses the same-origin frontend API base, so browser requests go to `/api/...` on
 port 3000.
 
 The Dockerfile builds the local `frontend/` source and records the tested
-frontend revision `32b82caaa5f781439eb362bafde3f3aedf1a58e2` in the image metadata.
+frontend revision `0bdb7ea50bb82e89dc3cb132cbb5f1aa5cd716f1` in the image metadata.
 Merge that revision or a reviewed successor before building the final repository.
 Docker needs npm registry access during the first build, but does not fetch a
 frontend branch or use a network checkout.

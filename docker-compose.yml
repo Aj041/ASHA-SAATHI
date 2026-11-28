@@ -4,7 +4,7 @@ services:
       context: .
       dockerfile: backend/Dockerfile
       args:
-        FRONTEND_REVISION: 32b82caaa5f781439eb362bafde3f3aedf1a58e2
+        FRONTEND_REVISION: 0bdb7ea50bb82e89dc3cb132cbb5f1aa5cd716f1
         VITE_API_BASE_URL: /
         VITE_USE_MOCKS: "false"
         VITE_USE_MOCK_API: "false"

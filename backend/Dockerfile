@@ -14,7 +14,7 @@ COPY frontend/ ./
 RUN npm run build
 
 FROM python:3.12-slim AS runtime
-ARG FRONTEND_REVISION=32b82caaa5f781439eb362bafde3f3aedf1a58e2
+ARG FRONTEND_REVISION=0bdb7ea50bb82e89dc3cb132cbb5f1aa5cd716f1
 LABEL org.opencontainers.image.source="https://github.com/Aj041/ASHA-SAATHI" \
       org.opencontainers.image.frontend-revision="${FRONTEND_REVISION}"
 ENV PYTHONDONTWRITEBYTECODE=1 \
