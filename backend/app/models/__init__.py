@@ -1,8 +1,8 @@
 from datetime import date, datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, computed_field, field_validator
 
 
 class BeneficiaryCategory(str, Enum):
@@ -23,6 +23,12 @@ class Language(str, Enum):
     en_IN = "en-IN"
     hi_IN = "hi-IN"
     kn_IN = "kn-IN"
+
+
+class ExtractionFieldStatus(str, Enum):
+    stated = "stated"
+    uncertain = "uncertain"
+    missing = "missing"
 
 
 class Beneficiary(BaseModel):
@@ -109,11 +115,17 @@ class StructuredVisitDraft(BaseModel):
 
 class ExtractionResponse(BaseModel):
     extracted_data: StructuredVisitDraft
+    field_status: dict[str, ExtractionFieldStatus]
     missing_fields: list[str]
     clarification_questions: list[str]
     needs_clarification: bool
     confirmation_text: str
-    mode: str = Field(pattern="^(ai|demo)$")
+    mode: Literal["ai", "demo"]
+
+    @computed_field
+    @property
+    def is_demo_mode(self) -> bool:
+        return self.mode == "demo"
 
 
 class ConfirmedVisitRequest(BaseModel):

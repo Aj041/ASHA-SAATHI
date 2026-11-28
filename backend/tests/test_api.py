@@ -48,6 +48,41 @@ class ApiTests(unittest.TestCase):
         result = self.client.get("/api/beneficiaries", params={"name": "Anita"})
         self.assertEqual(result.status_code, 200)
         self.assertEqual([b["name"] for b in result.json()], ["Synthetic Anita"])
+        legacy_query = self.client.get("/api/beneficiaries", params={"q": "Anita"})
+        self.assertEqual([b["name"] for b in legacy_query.json()], ["Synthetic Anita"])
+
+    def test_cors_preflight_and_actual_api_methods(self):
+        origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+        for origin in origins:
+            for method in ("GET", "POST", "PATCH"):
+                preflight = self.client.options("/api/health", headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": method,
+                    "Access-Control-Request-Headers": "content-type",
+                })
+                self.assertEqual(preflight.status_code, 200)
+                self.assertEqual(preflight.headers.get("access-control-allow-origin"), origin)
+                self.assertIn(method, preflight.headers.get("access-control-allow-methods", ""))
+                self.assertIn("content-type", preflight.headers.get("access-control-allow-headers", "").lower())
+
+            health = self.client.get("/api/health", headers={"Origin": origin})
+            extraction = self.client.post("/api/visits/extract", json={
+                "transcript": "Synthetic beneficiary, BP 120/80",
+            }, headers={"Origin": origin})
+            patch_response = self.client.patch("/api/followups/999", json={
+                "status": "completed",
+            }, headers={"Origin": origin})
+            self.assertEqual(health.headers.get("access-control-allow-origin"), origin)
+            self.assertEqual(extraction.headers.get("access-control-allow-origin"), origin)
+            self.assertEqual(patch_response.headers.get("access-control-allow-origin"), origin)
+
+    def test_openapi_exposes_additive_extraction_contract(self):
+        schema = app.openapi()
+        extraction_schema = schema["components"]["schemas"]["ExtractionResponse"]["properties"]
+        self.assertIn("field_status", extraction_schema)
+        self.assertIn("is_demo_mode", extraction_schema)
+        beneficiary_parameters = schema["paths"]["/api/beneficiaries"]["get"]["parameters"]
+        self.assertEqual({parameter["name"] for parameter in beneficiary_parameters}, {"name", "q"})
 
     def test_confirmed_visit_and_followup_creation(self):
         response = self.save_new()

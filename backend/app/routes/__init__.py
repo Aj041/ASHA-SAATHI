@@ -14,8 +14,12 @@ router = APIRouter(prefix="/api")
 
 
 @router.get("/beneficiaries", response_model=list[Beneficiary])
-def beneficiaries(name: str | None = Query(default=None, max_length=100)):
-    return api_service.list_beneficiaries(name)
+def beneficiaries(
+    name: str | None = Query(default=None, max_length=100),
+    q: str | None = Query(default=None, max_length=100),
+):
+    # `q` remains as a compatibility alias for the frontend branch.
+    return api_service.list_beneficiaries(name if name is not None else q)
 
 
 @router.post("/visits", response_model=VisitCreateResponse, status_code=status.HTTP_201_CREATED)

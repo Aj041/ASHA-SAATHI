@@ -54,6 +54,7 @@ class ExtractionUnitTests(unittest.TestCase):
         result = self.extract("Blood pressure 120 over 80.")
         self.assertIsNone(result.extracted_data.beneficiary_name)
         self.assertEqual(result.missing_fields, ["beneficiary_name"])
+        self.assertEqual(result.field_status["beneficiary_name"].value, "missing")
         self.assertTrue(result.needs_clarification)
         self.assertIsNone(result.extracted_data.age)
         self.assertIsNone(result.extracted_data.village)
@@ -63,6 +64,7 @@ class ExtractionUnitTests(unittest.TestCase):
         result = self.extract("Sunita, BP 120/80, actually BP 130/85.")
         self.assertNotIn("systolic_bp", result.extracted_data.observations)
         self.assertIn("observations.blood_pressure", result.missing_fields)
+        self.assertEqual(result.field_status["observations.systolic_bp"].value, "uncertain")
         self.assertTrue(result.needs_clarification)
 
     def test_invalid_or_missing_measurement_unit_requests_review(self):
@@ -185,6 +187,9 @@ class ExtractionApiTests(unittest.TestCase):
         })
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["mode"], "demo")
+        self.assertIs(response.json()["is_demo_mode"], True)
+        self.assertEqual(response.json()["field_status"]["beneficiary_name"], "stated")
+        self.assertEqual(response.json()["field_status"]["observations.diastolic_bp"], "stated")
         self.assertIn("clarification_questions", response.json())
         with get_db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM beneficiaries").fetchone()[0], 0)

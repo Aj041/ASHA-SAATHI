@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from typing import Any
 
 from app.models import (
-    ExtractionResponse, FollowupDraft, Language, StructuredVisitDraft,
+    ExtractionFieldStatus, ExtractionResponse, FollowupDraft, StructuredVisitDraft,
     VisitExtractionRequest,
 )
 from app.services.clarification_service import clarifications
@@ -380,6 +380,38 @@ def _confirmation(language: str, name: str | None, category: str | None,
     return ". ".join(parts) + ". Please review and confirm; this has not been saved."
 
 
+def _field_statuses(draft: StructuredVisitDraft, uncertain_fields: set[str]) -> dict[str, ExtractionFieldStatus]:
+    """Describe transcript support, not worker or clinical verification."""
+
+    def status(path: str, present: bool, blocker: str | None = None) -> ExtractionFieldStatus:
+        if path in uncertain_fields or (blocker is not None and blocker in uncertain_fields):
+            return ExtractionFieldStatus.uncertain
+        return ExtractionFieldStatus.stated if present else ExtractionFieldStatus.missing
+
+    values = draft.observations
+    result = {
+        "beneficiary_name": status("beneficiary_name", bool(draft.beneficiary_name)),
+        "beneficiary_id": status("beneficiary_id", draft.beneficiary_id is not None),
+        "age": status("age", draft.age is not None),
+        "category": status("category", draft.category is not None),
+        "village": status("village", draft.village is not None),
+        "observations.systolic_bp": status("observations.systolic_bp", "systolic_bp" in values, "observations.blood_pressure"),
+        "observations.diastolic_bp": status("observations.diastolic_bp", "diastolic_bp" in values, "observations.blood_pressure"),
+        "observations.weight_kg": status("observations.weight_kg", "weight_kg" in values),
+        "observations.temperature_celsius": status("observations.temperature_celsius", "temperature_celsius" in values),
+        "observations.pregnancy_month": status("observations.pregnancy_month", "pregnancy_month" in values),
+        "observations.pregnancy_weeks": status("observations.pregnancy_weeks", "pregnancy_weeks" in values),
+        "observations.vaccination_status": status("observations.vaccination_status", "vaccination_status" in values),
+        "services": status("services", bool(draft.services)),
+        "followups": status("followups", bool(draft.followups), "followups"),
+    }
+    for service in ("iron_tablets", "folic_acid_tablets", "vaccination", "weight_measured",
+                    "blood_pressure_measured", "counselling", "home_visit"):
+        present = service in draft.services
+        result[f"services.{service}"] = status(f"services.{service}", present)
+    return result
+
+
 def extract_visit(request: VisitExtractionRequest, today: date | None = None) -> ExtractionResponse:
     source = normalize_transcript(request.transcript)
     text = replace_number_words(source).casefold()
@@ -451,6 +483,10 @@ def extract_visit(request: VisitExtractionRequest, today: date | None = None) ->
         confirmation += " " + " ".join(questions)
     return ExtractionResponse(
         extracted_data=draft,
+        field_status=_field_statuses(
+            draft,
+            set(conflicts) | {field for field, _ in ambiguous},
+        ),
         missing_fields=missing,
         clarification_questions=questions,
         needs_clarification=bool(questions),
