@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useSpeechRecognition } from '../hooks/useSpeechRecognition';
 import { useLanguage } from '../hooks/useLanguage';
@@ -6,7 +6,16 @@ import { CODE_SWITCHING_PRESETS } from '../utils/speechHarmonizer';
 
 /**
  * Record Visit Screen (Route: /record)
- * Universal Browser Recording & Multilingual Code-Switching (Hinglish/Kanglish).
+ *
+ * PROMPT 2.1 REQUIREMENTS:
+ * 1. Large mic button with an obvious listening state, a stop control and a cancel control, plus audio level indicator.
+ * 2. An always-visible, editable transcript textarea. Typing and pasting work when speech is unsupported or fails.
+ * 3. Messages for unsupported browser, network block, and low confidence.
+ * 4. Keeps ORIGINAL transcript (as spoken/typed) separate from harmonized text. Only original goes to backend.
+ * 5. Languages hi-en and kn-en labeled "typed or preset input" (not presented as recognised speech).
+ * 6. Short privacy notice near mic: "Voice may be processed by your browser's speech service. Use fictional data only in the demo."
+ * 7. Continue button disabled until transcript is not empty.
+ * 8. Cancel clears the draft and never calls the API.
  */
 export default function RecordScreen() {
   const navigate = useNavigate();
@@ -15,29 +24,36 @@ export default function RecordScreen() {
   const {
     start,
     stop,
+    cancel,
     clearTranscript,
     setTranscript,
     harmonize: triggerHarmonize,
     transcript,
     interimTranscript,
+    isLowConfidence,
     status,
     isListening,
     errorMessage,
     audioLevel,
-    activeEngine,
+    isBraveBrowser,
   } = useSpeechRecognition(selectedLanguage.recognitionCode);
 
   // Initialize with selected language default sample or Hinglish preset
   const defaultText = selectedLanguage.sampleTranscript || CODE_SWITCHING_PRESETS[0].text;
   const currentText = transcript || defaultText;
 
-  // Track raw transcript before client-side harmonizing (LOCKED DECISION: send ORIGINAL to backend)
+  // Track raw, original transcript before client-side harmonizing (LOCKED DECISION: send ORIGINAL to backend)
   const rawTranscriptRef = useRef(currentText);
 
-  // Keep rawTranscript updated when transcript changes naturally
-  if (transcript && (!rawTranscriptRef.current || rawTranscriptRef.current === defaultText)) {
-    rawTranscriptRef.current = transcript;
-  }
+  // Keep rawTranscript updated when transcript changes naturally through dictation
+  useEffect(() => {
+    if (transcript) {
+      rawTranscriptRef.current = transcript;
+    }
+  }, [transcript]);
+
+  // Is this language mode a mixed code-switching mode?
+  const isMixedLanguage = selectedLanguage.id === 'hi-en' || selectedLanguage.id === 'kn-en';
 
   const handleApplyPreset = (presetText) => {
     rawTranscriptRef.current = presetText;
@@ -51,6 +67,7 @@ export default function RecordScreen() {
   };
 
   const handleHarmonizeClick = () => {
+    // Only harmonizes the displayed UI text; rawTranscriptRef remains verbatim original
     triggerHarmonize();
   };
 
@@ -59,50 +76,76 @@ export default function RecordScreen() {
     clearTranscript();
   };
 
+  const handleCancelRecording = () => {
+    cancel();
+  };
+
+  // Cancel entire draft session and return to home without calling API
+  const handleCancelDraftSession = () => {
+    cancel();
+    rawTranscriptRef.current = '';
+    clearTranscript();
+    sessionStorage.removeItem('asha_saathi_draft_visit');
+    navigate('/');
+  };
+
   const handleProceed = () => {
-    const original = rawTranscriptRef.current || currentText;
+    const original = (rawTranscriptRef.current || currentText).trim();
+    if (!original) return;
+
     const payload = {
       originalTranscript: original,
-      displayedTranscript: currentText,
+      displayedTranscript: currentText.trim(),
       language: selectedLanguage.id,
     };
     sessionStorage.setItem('asha_saathi_draft_visit', JSON.stringify(payload));
     navigate('/confirm', { state: payload });
   };
 
+  const isContinueDisabled = !currentText.trim();
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-8">
       {/* 1. Header */}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-bold text-slate-900">{t('record_visit_title')}</h2>
-          <p className="text-xs text-slate-500">Universal voice input with code-switching support</p>
+          <p className="text-xs text-slate-500">Universal voice input with fallback editing</p>
         </div>
         <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
-          Screen: /record
+          /record
         </span>
       </div>
 
-      {/* 2. Active Mode Badge */}
+      {/* 2. Active Language Mode Badge (Prompt 2.1: label hi-en & kn-en as typed/preset input) */}
       <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center justify-between text-xs">
         <div>
           <span className="text-emerald-800 font-semibold flex items-center gap-1.5">
-            <span>🌐</span> Speech Language Mode:
+            <span>🌐</span> Language Mode:
           </span>
-          <p className="text-slate-700 font-bold mt-0.5">
+          <p className="text-slate-800 font-bold mt-0.5">
             {selectedLanguage.label}
           </p>
-          <p className="text-[11px] text-slate-500">
-            {selectedLanguage.description || 'Code-switching supported.'}
+          <p className="text-[11px] text-slate-600 mt-0.5">
+            {isMixedLanguage
+              ? '📝 Typed or preset input (mixed code-switching; browser ASR uses single-language models)'
+              : '🎙️ Voice speech recognition supported'}
           </p>
         </div>
-        <span className="text-[11px] bg-emerald-600 text-white px-2.5 py-1 rounded-lg font-semibold shadow-sm">
-          Active
+        <span
+          className={`text-[10px] px-2.5 py-1 rounded-lg font-bold shadow-sm ${
+            isMixedLanguage
+              ? 'bg-amber-100 text-amber-900 border border-amber-300'
+              : 'bg-emerald-700 text-white'
+          }`}
+        >
+          {isMixedLanguage ? 'Typed / Preset' : 'Speech Active'}
         </span>
       </div>
 
       {/* 3. Universal Microphone Capture Area */}
       <div className="border-2 border-dashed border-emerald-300 bg-white rounded-2xl p-5 text-center space-y-3 shadow-sm">
+        {/* Large Mic Button with Obvious Listening State */}
         <div className="flex items-center justify-center">
           <div className="relative">
             {isListening && (
@@ -116,11 +159,35 @@ export default function RecordScreen() {
                   ? 'bg-red-600 text-white ring-4 ring-red-200 animate-pulse'
                   : 'bg-emerald-700 text-white hover:bg-emerald-800 ring-4 ring-emerald-100'
               }`}
+              title={isListening ? 'Stop listening' : 'Start microphone'}
             >
               <span className="text-3xl">{isListening ? '⏹️' : '🎙️'}</span>
+              <span className="text-[10px] font-bold mt-0.5 tracking-tight uppercase">
+                {isListening ? 'Listening' : 'Tap to Mic'}
+              </span>
             </button>
           </div>
         </div>
+
+        {/* Dedicated Stop & Cancel Controls when listening */}
+        {isListening && (
+          <div className="flex items-center justify-center gap-2 pt-1 animate-fadeIn">
+            <button
+              type="button"
+              onClick={stop}
+              className="px-3 py-1 bg-red-600 hover:bg-red-700 text-white text-xs font-bold rounded-lg shadow-sm"
+            >
+              ⏹️ Stop Control
+            </button>
+            <button
+              type="button"
+              onClick={handleCancelRecording}
+              className="px-3 py-1 bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-medium rounded-lg"
+            >
+              ❌ Cancel Audio
+            </button>
+          </div>
+        )}
 
         {/* Live Audio Level Meter */}
         <div className="max-w-xs mx-auto space-y-1">
@@ -136,24 +203,45 @@ export default function RecordScreen() {
           </div>
         </div>
 
-        <div>
-          <h3 className="text-sm font-bold text-slate-800">
-            {isListening ? 'Listening to mic... Speak your household visit' : 'Tap mic to speak (Hindi, English, or Mixed)'}
-          </h3>
-          <p className="text-xs text-slate-500 mt-1 max-w-xs mx-auto">
-            Example: &quot;Sunita Devi ka ANC visit kiya. BP 120/80 normal tha. IFA tablets diya.&quot;
-          </p>
-        </div>
+        {/* Audio Privacy & Demo Notice (Prompt 2.1 requirement) */}
+        <p className="text-[11px] text-slate-500 max-w-xs mx-auto bg-slate-50 border border-slate-200 rounded-lg p-2 leading-relaxed">
+          🔒 <strong>Privacy Notice:</strong> Voice may be processed by your browser's speech service. Use fictional data only in the demo.
+        </p>
 
+        {/* Interim / Streaming Speech Result */}
         {interimTranscript && (
           <div className="p-2 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 text-xs italic">
             <span className="font-semibold not-italic">Hearing: </span> &ldquo;{interimTranscript}&rdquo;
           </div>
         )}
 
-        {errorMessage && (
-          <div className="p-2 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs text-left">
-            ℹ️ {errorMessage}
+        {/* Low Confidence Warning */}
+        {isLowConfidence && (
+          <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-xs text-left">
+            {t('low_confidence_warning')}
+          </div>
+        )}
+
+        {/* Browser Unsupported Notice */}
+        {status === 'unsupported' && (
+          <div className="p-2.5 bg-amber-50 border border-amber-300 rounded-lg text-amber-900 text-xs text-left space-y-1">
+            <p className="font-bold">⚠️ Speech Recognition Not Supported</p>
+            <p className="text-[11px] leading-relaxed">{t('unsupported_message')}</p>
+          </div>
+        )}
+
+        {/* Network Error / Brave Block Notice */}
+        {(status === 'error' || errorMessage) && (
+          <div className="p-2.5 bg-red-50 border border-red-200 rounded-lg text-red-800 text-xs text-left space-y-1">
+            <div className="flex items-center gap-1 font-bold">
+              <span>⚠️</span>
+              <span>{errorMessage || 'Speech service unavailable.'}</span>
+            </div>
+            {isBraveBrowser && (
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                Brave blocks third-party speech servers for privacy. You can type directly in the box below or use device dictation (e.g. macOS Fn twice / mobile keyboard mic).
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -177,8 +265,8 @@ export default function RecordScreen() {
         </div>
       </div>
 
-      {/* 5. Editable Transcript / Fallback Box */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
+      {/* 5. Always-Visible, Editable Transcript / Fallback Box */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 shadow-sm">
         <div className="flex items-center justify-between">
           <label htmlFor="manual-transcript" className="block text-xs font-semibold text-slate-700">
             Household Visit Transcript (Review &amp; Edit):
@@ -209,19 +297,32 @@ export default function RecordScreen() {
           rows={3}
           value={currentText}
           onChange={handleTextChange}
+          placeholder="Spoken words will appear here in real-time, or you can type/paste notes directly..."
           className="w-full text-xs p-2.5 border border-slate-300 rounded-lg bg-slate-50 text-slate-700 focus:bg-white focus:ring-2 focus:ring-emerald-500 leading-relaxed font-sans"
         />
 
-        <button
-          type="button"
-          onClick={handleProceed}
-          className="w-full flex items-center justify-center bg-emerald-700 text-white font-semibold py-2.5 px-4 rounded-xl text-xs hover:bg-emerald-800 min-h-[44px] shadow-sm transition-colors"
-        >
-          {t('proceed_to_confirm')}
-        </button>
+        {/* Continue & Cancel Buttons */}
+        <div className="pt-1 flex flex-col gap-2">
+          <button
+            type="button"
+            onClick={handleProceed}
+            disabled={isContinueDisabled}
+            className="w-full flex items-center justify-center bg-emerald-700 text-white font-semibold py-2.5 px-4 rounded-xl text-xs hover:bg-emerald-800 min-h-[44px] shadow-sm transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            {t('proceed_to_confirm')}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCancelDraftSession}
+            className="w-full flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium py-2 px-4 rounded-xl text-xs transition-colors"
+          >
+            ❌ Cancel Visit &amp; Return Home
+          </button>
+        </div>
       </div>
 
-      {/* Test Sandbox Link */}
+      {/* Voice & Code-Switching Sandbox Link */}
       <div className="text-center pt-1">
         <Link
           to="/voice-test"
