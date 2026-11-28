@@ -310,9 +310,48 @@ export async function saveVisit(visitPayload) {
   if (USE_MOCKS) {
     await new Promise((resolve) => setTimeout(resolve, 300));
     const visitDetails = finalBody.visit || {};
+    let targetBeneficiaryId = visitDetails.beneficiary_id;
+
+    if (finalBody.create_beneficiary || !targetBeneficiaryId) {
+      targetBeneficiaryId = Math.max(...MOCK_BENEFICIARIES.map((b) => Number(b.id) || 0), 0) + 1;
+      const newBeneficiary = {
+        id: targetBeneficiaryId,
+        name: visitDetails.beneficiary_name || 'New Beneficiary',
+        age: visitDetails.age || 25,
+        category: visitDetails.category || 'other',
+        village: visitDetails.village || 'Rampur Village',
+        village_or_ward: visitDetails.village || 'Rampur Village',
+        created_at: new Date().toISOString(),
+        last_visit_date: visitDetails.visit_date || new Date().toISOString().split('T')[0],
+      };
+      MOCK_BENEFICIARIES.push(newBeneficiary);
+    } else {
+      const existing = MOCK_BENEFICIARIES.find((b) => b.id === targetBeneficiaryId);
+      if (existing) {
+        existing.last_visit_date = visitDetails.visit_date || new Date().toISOString().split('T')[0];
+      }
+    }
+
+    const newVisitId = Math.floor(10 + Math.random() * 90);
+    const createdFollowups = (visitDetails.followups || []).map((f, idx) => {
+      const newF = {
+        id: Math.floor(100 + Math.random() * 900) + idx,
+        visit_id: newVisitId,
+        beneficiary_id: targetBeneficiaryId,
+        beneficiary_name: visitDetails.beneficiary_name || 'Beneficiary',
+        due_date: f.due_date,
+        reason: f.reason || 'Scheduled follow-up',
+        status: 'pending',
+        created_at: new Date().toISOString(),
+      };
+      mockFollowups.unshift(newF);
+      return newF;
+    });
+
     const newVisit = {
-      id: Math.floor(10 + Math.random() * 90),
-      beneficiary_id: visitDetails.beneficiary_id || 1,
+      id: newVisitId,
+      beneficiary_id: targetBeneficiaryId,
+      beneficiary_name: visitDetails.beneficiary_name || 'Beneficiary',
       visit_date: visitDetails.visit_date || new Date().toISOString().split('T')[0],
       transcript: visitDetails.transcript || '',
       language: visitDetails.language || 'en-IN',
@@ -321,12 +360,28 @@ export async function saveVisit(visitPayload) {
       notes: visitDetails.notes || null,
       confirmed: true,
       created_at: new Date().toISOString(),
+      followups: createdFollowups,
     };
+
     mockVisits.unshift(newVisit);
+
+    if (!MOCK_BENEFICIARY_HISTORY[targetBeneficiaryId]) {
+      MOCK_BENEFICIARY_HISTORY[targetBeneficiaryId] = {
+        beneficiary: MOCK_BENEFICIARIES.find((b) => b.id === targetBeneficiaryId) || {
+          id: targetBeneficiaryId,
+          name: visitDetails.beneficiary_name || 'Beneficiary',
+          village_or_ward: visitDetails.village || 'Rampur Village',
+        },
+        visits: [newVisit],
+      };
+    } else {
+      MOCK_BENEFICIARY_HISTORY[targetBeneficiaryId].visits.unshift(newVisit);
+    }
+
     return {
       visit: newVisit,
-      beneficiary_id: newVisit.beneficiary_id,
-      followups: visitDetails.followups || [],
+      beneficiary_id: targetBeneficiaryId,
+      followups: createdFollowups,
     };
   }
 

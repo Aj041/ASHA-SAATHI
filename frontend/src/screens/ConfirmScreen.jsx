@@ -11,24 +11,24 @@ import ClarificationPanel, { clearFieldBlocker } from '../features/clarification
  * Confirm Visit Screen (Route: /confirm)
  *
  * PROMPT 2.3 REQUIREMENTS (Tap-to-Edit Correction):
- * 1. Tapping a field or pencil icon edits it in place, with save and cancel. Uses appropriate input types for dates and text.
- * 2. Edited fields are marked "corrected by worker". Reviewing an uncertain field clears its uncertain status in UI state only.
- * 3. Draft architecture: { extracted, edited_values, reviewed_fields } so original backend response is never overwritten.
- * 4. After each edit, rebuilds the read-back text from corrected values dynamically.
- * 5. Read-back fields come from READ_BACK_FIELDS constant (name, visit date, measurements with units, next follow-up date).
- * 6. Missing values are skipped, never read as zero.
- * 7. Cancelling an edit leaves the old value untouched.
- * 8. NO spoken correction or re-recording flows.
+ * 1. Tapping a field or pencil icon edits it in place, with save and cancel.
+ * 2. Edited fields marked "corrected by worker". Reviewing uncertain field clears its uncertain status in UI.
+ * 3. Draft architecture: { extracted, edited_values, reviewed_fields } so backend response is never overwritten.
+ * 4. Dynamic read-back text rebuilt after each edit from READ_BACK_FIELDS constant.
  *
  * PROMPT 2.4 REQUIREMENTS (Beneficiary Match and Selection):
- * 1. Search using the extracted beneficiary name. Show matches with name, village or ward, and last visit date.
- * 2. Worker must either select an existing record or tap "Create new beneficiary". If any match exists, show a warning that similar records exist. Never merge or choose automatically.
- * 3. Read the name back (TTS plus visible text) and ask the worker to confirm.
- * 4. Handle no matches, search failure (retry), and a missing name (the worker must type one).
- * 5. Acceptance test:
- *    - Searching for "Sunita" in mock mode returns matches, and worker can select one or create new.
- *    - Real mode with backend stopped shows an error and retry.
- * 6. DO NOT: Assume backend returns duplicate flag; rely strictly on matches.
+ * 1. Search using extracted beneficiary name. Show matches with name, village or ward, and last visit date.
+ * 2. Worker must select an existing record or tap "Create new beneficiary". Warning if matches exist. Never auto-merge.
+ * 3. Read name back (TTS plus visible text) and ask worker to confirm.
+ * 4. Handle no matches, search failure (retry), and missing name (worker must type one).
+ *
+ * PROMPT 2.5 REQUIREMENTS (Confirm and Save):
+ * 1. Show corrected values and read-back text. "Read aloud" button speaks with TTS; text always visible.
+ * 2. Save only after explicit "Confirm and save" tap. Cancel never saves.
+ * 3. Build followups only from confirmed date/instruction per contract. Send original transcript.
+ * 4. Data states: draft, saving, confirmed, failed-to-save. On failure keep draft in session, show message, offer retry.
+ * 5. On success: show success state with buttons to open beneficiary history and return to dashboard.
+ * 6. DO NOT: Save automatically or add fields not in contract.
  */
 
 export default function ConfirmScreen() {
@@ -69,9 +69,10 @@ export default function ConfirmScreen() {
   const [editedValues, setEditedValues] = useState({});       // { [fieldKey]: workerCorrectedValue }
   const [reviewedFields, setReviewedFields] = useState({});   // { [fieldKey]: true }
 
-  // Screen UI State
-  const [dataState, setDataState] = useState('draft'); // 'draft' | 'confirmed' | 'failed-to-save'
+  // Screen UI State (Prompt 2.5: draft, saving, confirmed, failed-to-save)
+  const [dataState, setDataState] = useState('draft'); // 'draft' | 'saving' | 'confirmed' | 'failed-to-save'
   const [saveError, setSaveError] = useState(null);
+  const [savedResult, setSavedResult] = useState(null);
   const [editingFieldKey, setEditingFieldKey] = useState(null);
   const [editInputValue, setEditInputValue] = useState('');
 
@@ -94,9 +95,23 @@ export default function ConfirmScreen() {
           // Store in extractedData so original response is never overwritten
           setExtractedData(response.fields);
 
-          // Reset edits and reviews on fresh extraction
-          setEditedValues({});
-          setReviewedFields({});
+          // Restore previously edited values from sessionDraft if present, else empty
+          if (sessionDraft?.editedValues && Object.keys(sessionDraft.editedValues).length > 0) {
+            setEditedValues(sessionDraft.editedValues);
+            setReviewedFields(sessionDraft.reviewedFields || {});
+            if (sessionDraft.selectedBeneficiaryId) {
+              setSelectedBeneficiaryId(sessionDraft.selectedBeneficiaryId);
+            }
+            if (sessionDraft.isExplicitNewBeneficiary) {
+              setIsExplicitNewBeneficiary(true);
+            }
+            if (sessionDraft.isBeneficiaryConfirmed) {
+              setIsBeneficiaryConfirmed(true);
+            }
+          } else {
+            setEditedValues({});
+            setReviewedFields({});
+          }
         }
       }
     } catch (err) {
@@ -108,7 +123,7 @@ export default function ConfirmScreen() {
     } finally {
       setLoading(false);
     }
-  }, [originalTranscript, languageCode]);
+  }, [originalTranscript, languageCode, sessionDraft]);
 
   useEffect(() => {
     performExtraction();
@@ -375,7 +390,7 @@ export default function ConfirmScreen() {
       return;
     }
 
-    setDataState('draft');
+    setDataState('saving');
     setSaveError(null);
 
     const isNew = Boolean(isExplicitNewBeneficiary || !selectedBeneficiaryId);
@@ -413,7 +428,14 @@ export default function ConfirmScreen() {
       : [];
 
     const followupsList = confirmedFields.next_follow_up_date
-      ? [{ due_date: confirmedFields.next_follow_up_date, reason: 'Scheduled follow-up' }]
+      ? [
+          {
+            due_date: confirmedFields.next_follow_up_date,
+            reason: confirmedFields.visit_type
+              ? `${confirmedFields.visit_type} follow-up`
+              : 'Scheduled routine follow-up',
+          },
+        ]
       : [];
 
     // Canonical payload matching Person 2's backend schema with draft_id safeguard
@@ -425,7 +447,9 @@ export default function ConfirmScreen() {
         ...(existingId ? { beneficiary_id: existingId } : {}),
         beneficiary_name: confirmedFields.beneficiary_name || 'Beneficiary',
         age: confirmedFields.age ? parseInt(confirmedFields.age, 10) : (selectedBeneficiary?.age || null),
-        category: confirmedFields.visit_type?.toLowerCase().includes('anc') ? 'pregnant' : (selectedBeneficiary?.category || 'other'),
+        category: confirmedFields.visit_type?.toLowerCase().includes('anc')
+          ? 'pregnant'
+          : (selectedBeneficiary?.category || 'other'),
         village: selectedBeneficiary?.village || selectedBeneficiary?.village_or_ward || confirmedFields.village || 'Rampur Village',
         visit_date: confirmedFields.visit_date || new Date().toISOString().split('T')[0],
         language: languageCode || 'en-IN',
@@ -434,6 +458,9 @@ export default function ConfirmScreen() {
           systolic_bp: systolicBp,
           diastolic_bp: diastolicBp,
           weight_kg: weightKg,
+          temperature_celsius: null,
+          pregnancy_month: null,
+          vaccination_status: null,
         },
         services: servicesList,
         notes: null,
@@ -445,14 +472,26 @@ export default function ConfirmScreen() {
     try {
       const result = await saveVisit(visitPayload);
       setDataState('confirmed');
+      setSavedResult(result);
       sessionStorage.removeItem('asha_saathi_draft_visit');
-      const targetId = result.beneficiary_id || result.visit?.beneficiary_id || existingId || 1;
-      navigate(`/beneficiary/${targetId}`, {
-        state: { savedVisit: result, message: 'Visit record saved successfully.' },
-      });
     } catch (err) {
       setDataState('failed-to-save');
       setSaveError(err.message || 'Failed to save visit record. Please retry.');
+      // Keep draft preserved in session storage on failure so it survives retry
+      sessionStorage.setItem(
+        'asha_saathi_draft_visit',
+        JSON.stringify({
+          originalTranscript,
+          language: languageCode,
+          draftId,
+          extractedData,
+          editedValues,
+          reviewedFields,
+          selectedBeneficiaryId,
+          isExplicitNewBeneficiary,
+          isBeneficiaryConfirmed: true,
+        })
+      );
     }
   };
 
@@ -488,6 +527,70 @@ export default function ConfirmScreen() {
           /confirm
         </span>
       </div>
+
+      {/* Confirmed Success State View (Prompt 2.5) */}
+      {dataState === 'confirmed' && savedResult && (
+        <div className="bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-5 text-xs text-emerald-950 space-y-4 shadow-sm animate-fadeIn">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-full bg-emerald-600 text-white flex items-center justify-center text-2xl font-bold shadow-xs">
+              ✓
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-emerald-950">Visit Record Confirmed &amp; Saved!</h3>
+              <p className="text-xs text-emerald-800">
+                Official health record committed to SQLite database with verified values.
+              </p>
+            </div>
+          </div>
+
+          <div className="bg-white p-4 rounded-xl border border-emerald-200 space-y-2 text-xs shadow-xs">
+            <div className="flex justify-between items-center py-1.5 border-b border-slate-100">
+              <span className="text-slate-500 font-medium">Beneficiary:</span>
+              <span className="font-bold text-slate-900 text-sm">
+                {savedResult.visit?.beneficiary_name || currentBeneficiaryName}{' '}
+                <span className="text-xs text-slate-500 font-normal">(#{savedResult.beneficiary_id})</span>
+              </span>
+            </div>
+            <div className="flex justify-between items-center py-1.5 border-b border-slate-100">
+              <span className="text-slate-500 font-medium">Visit Date:</span>
+              <span className="font-semibold text-slate-800">{savedResult.visit?.visit_date}</span>
+            </div>
+            <div className="flex justify-between items-center py-1.5 border-b border-slate-100">
+              <span className="text-slate-500 font-medium">Village:</span>
+              <span className="font-semibold text-slate-800">{savedResult.visit?.village || 'Rampur Village'}</span>
+            </div>
+            <div className="flex justify-between items-center py-1.5">
+              <span className="text-slate-500 font-medium">Follow-up Created:</span>
+              <span className="font-semibold text-emerald-800">
+                {savedResult.followups && savedResult.followups.length > 0
+                  ? `Due ${savedResult.followups[0].due_date} (${savedResult.followups[0].reason})`
+                  : 'No upcoming follow-up scheduled'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() =>
+                navigate(`/beneficiary/${savedResult.beneficiary_id}`, {
+                  state: { savedVisit: savedResult, message: 'Visit record saved successfully.' },
+                })
+              }
+              className="w-full flex items-center justify-center gap-2 bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-3 px-4 rounded-xl text-xs shadow-xs transition-colors"
+            >
+              <span>👤 View Beneficiary Profile &amp; History →</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="w-full flex items-center justify-center gap-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold py-3 px-4 rounded-xl text-xs transition-colors"
+            >
+              <span>🏠 Return to Dashboard (View Today's Follow-ups)</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* 2. Mandatory Human Verification Notice */}
       <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-950 flex gap-2.5 items-start shadow-sm">
@@ -958,38 +1061,54 @@ export default function ConfirmScreen() {
           </div>
 
           {/* Save Error State with Draft Recovery Action */}
+          {/* 9b. Save Failure Card with Preserved Draft (Prompt 2.5) */}
           {dataState === 'failed-to-save' && (
-            <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-xs text-red-700 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium">{saveError}</span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={performExtraction}
-                    className="bg-amber-600 hover:bg-amber-700 text-white px-2 py-1 rounded text-[11px] font-bold shadow-sm"
-                    title="Requests a fresh draft session from backend"
-                  >
-                    🔄 Re-extract Draft
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleConfirmAndSave}
-                    className="bg-red-600 hover:bg-red-700 text-white px-2.5 py-1 rounded text-[11px] font-bold shadow-sm"
-                  >
-                    Retry
-                  </button>
+            <div className="bg-red-50 border-2 border-red-300 rounded-xl p-4 text-xs text-red-900 space-y-2.5 shadow-sm animate-fadeIn">
+              <div className="flex items-start gap-2.5">
+                <span className="text-base">❌</span>
+                <div className="flex-1">
+                  <div className="flex items-center justify-between">
+                    <p className="font-bold text-red-950">Save Failed (State: failed-to-save)</p>
+                    <span className="text-[10px] bg-red-200 text-red-900 px-2 py-0.5 rounded font-bold uppercase">
+                      Error
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-red-800 mt-0.5 leading-relaxed">
+                    {saveError || 'Connection to health record backend failed.'}
+                  </p>
+                  <p className="text-[10px] text-red-700 mt-1 italic">
+                    🔒 Your draft data has been preserved in session storage. You can retry saving or re-extract a fresh draft session.
+                  </p>
                 </div>
+              </div>
+              <div className="flex gap-2 justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={performExtraction}
+                  className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-xs"
+                  title="Requests a fresh draft session from backend"
+                >
+                  🔄 Re-extract Fresh Draft
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmAndSave}
+                  className="bg-red-700 hover:bg-red-800 text-white px-4 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-xs"
+                >
+                  🔄 Retry Save
+                </button>
               </div>
             </div>
           )}
 
-          {/* 10. Action Buttons (Gated by uncertain review, beneficiary selection & confirmation) */}
+          {/* 10. Action Buttons (Prompt 2.5: Gated by review, beneficiary selection & confirmation) */}
           <div className="pt-2 flex flex-col gap-2">
             <button
               type="button"
               onClick={handleConfirmAndSave}
               disabled={
                 loading ||
+                dataState === 'saving' ||
                 isNameMissing ||
                 beneficiarySearchLoading ||
                 Boolean(beneficiarySearchError) ||
@@ -999,7 +1118,11 @@ export default function ConfirmScreen() {
                 unresolvedFields.length > 0
               }
               className={`w-full flex items-center justify-center font-bold py-3 px-4 rounded-xl text-xs min-h-[48px] shadow-sm transition-colors ${
-                isNameMissing
+                dataState === 'saving'
+                  ? 'bg-blue-600 text-white cursor-wait opacity-80'
+                  : dataState === 'failed-to-save'
+                  ? 'bg-red-700 hover:bg-red-800 text-white cursor-pointer'
+                  : isNameMissing
                   ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
                   : beneficiarySearchError
                   ? 'bg-red-600 hover:bg-red-700 text-white cursor-pointer'
@@ -1012,7 +1135,11 @@ export default function ConfirmScreen() {
                   : 'bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-40 disabled:cursor-not-allowed'
               }`}
             >
-              {isNameMissing
+              {dataState === 'saving'
+                ? '⏳ Saving Confirmed Visit Record to Database...'
+                : dataState === 'failed-to-save'
+                ? '🔄 Retry Save Record'
+                : isNameMissing
                 ? '⚠️ Enter Beneficiary Name Above Before Saving'
                 : beneficiarySearchError
                 ? '❌ Resolve Beneficiary Search Error Before Saving'
@@ -1028,7 +1155,8 @@ export default function ConfirmScreen() {
             <button
               type="button"
               onClick={handleCancelDraft}
-              className="w-full flex items-center justify-center bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-700 font-medium py-2.5 px-4 rounded-xl text-xs transition-colors"
+              disabled={dataState === 'saving'}
+              className="w-full flex items-center justify-center bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-700 font-medium py-2.5 px-4 rounded-xl text-xs transition-colors disabled:opacity-40"
             >
               ❌ Cancel Draft (Discard Record)
             </button>
