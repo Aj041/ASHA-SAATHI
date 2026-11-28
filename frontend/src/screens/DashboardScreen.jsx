@@ -1,21 +1,21 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { getFollowups, getBeneficiaries } from '../api/client';
+import { getFollowups, getBeneficiaries, getBriefing } from '../api/client';
 import { useLanguage } from '../hooks/useLanguage';
+import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import LanguageSelector from '../components/LanguageSelector';
 
 /**
- * Dashboard Screen (FR-01, Prompt 1.3)
- * Prominent "Record visit" button, today's follow-ups, recent beneficiaries.
- * Features:
- * - Real API integration via src/api/client.js with mock and live modes.
- * - Loading, empty, and error states with Retry buttons.
- * - "Read follow-ups aloud" placeholder button.
- * - Tapping any beneficiary links to /beneficiary/:id.
+ * Dashboard Screen (FR-01, FR-12, Prompts 1.3 & 1.4)
+ * Prominent "Record visit" button, today's follow-ups, recent beneficiaries,
+ * and spoken briefing via backend GET /api/briefing & browser SpeechSynthesis.
  */
 export default function DashboardScreen() {
-  const { t } = useLanguage();
+  const { selectedLanguage, t } = useLanguage();
   const navigate = useNavigate();
+
+  // Speech synthesis hook
+  const { speak, cancel: cancelSpeech, isSpeaking, isSupported: isTtsSupported } = useSpeechSynthesis();
 
   // Follow-ups state
   const [followups, setFollowups] = useState([]);
@@ -27,16 +27,19 @@ export default function DashboardScreen() {
   const [loadingBeneficiaries, setLoadingBeneficiaries] = useState(true);
   const [beneficiariesError, setBeneficiariesError] = useState(null);
 
-  // Read aloud notification state
-  const [audioNotice, setAudioNotice] = useState(false);
-
-  // Fetch follow-ups
+  // Fetch follow-ups (Supports today's due_date or pending)
   const loadFollowups = useCallback(async () => {
     setLoadingFollowups(true);
     setFollowupsError(null);
     try {
-      const data = await getFollowups('pending');
-      setFollowups(Array.isArray(data) ? data : []);
+      const today = new Date().toISOString().split('T')[0];
+      const data = await getFollowups({ status: 'pending', due_date: today });
+      if (Array.isArray(data) && data.length > 0) {
+        setFollowups(data);
+      } else {
+        const pendingData = await getFollowups('pending');
+        setFollowups(Array.isArray(pendingData) ? pendingData : []);
+      }
     } catch (err) {
       setFollowupsError(err.message || t('error_load_desc'));
     } finally {
@@ -64,10 +67,58 @@ export default function DashboardScreen() {
     loadBeneficiaries();
   }, [loadFollowups, loadBeneficiaries]);
 
-  // Handle "Read aloud" placeholder click
-  const handleReadAloudClick = () => {
-    setAudioNotice(true);
-    setTimeout(() => setAudioNotice(false), 3500);
+  // Handle "Read follow-ups aloud" (Person 2 GET /api/briefing with summary field)
+  const handleReadAloud = async () => {
+    if (isSpeaking) {
+      cancelSpeech();
+      return;
+    }
+
+    // Try backend GET /api/briefing first
+    try {
+      const briefingData = await getBriefing();
+      let textToSpeak = '';
+      if (selectedLanguage.id === 'hi-IN' || selectedLanguage.id === 'hi-en') {
+        textToSpeak = briefingData.briefing_text_hi || briefingData.summary || briefingData.briefing_text;
+      } else if (selectedLanguage.id === 'kn-IN' || selectedLanguage.id === 'kn-en') {
+        textToSpeak = briefingData.briefing_text_kn || briefingData.summary || briefingData.briefing_text;
+      } else {
+        textToSpeak = briefingData.summary || briefingData.briefing_text;
+      }
+
+      if (textToSpeak) {
+        speak(textToSpeak, selectedLanguage.synthesisCode);
+        return;
+      }
+    } catch {
+      // Fallback seamlessly to client-side briefing generation
+    }
+
+    if (followups.length === 0) {
+      speak(t('empty_followups'), selectedLanguage.synthesisCode);
+      return;
+    }
+
+    // Client-side briefing fallback
+    let briefingText = '';
+    if (selectedLanguage.id === 'hi-IN' || selectedLanguage.id === 'hi-en') {
+      briefingText = `आपके आज ${followups.length} फॉलो-अप हैं। `;
+      followups.forEach((task, index) => {
+        briefingText += `नंबर ${index + 1}: ${task.beneficiary_name}, ${task.reason}। `;
+      });
+    } else if (selectedLanguage.id === 'kn-IN' || selectedLanguage.id === 'kn-en') {
+      briefingText = `ನಿಮಗೆ ಇಂದು ${followups.length} ಫಾಲೋ-ಅಪ್‌ಗಳಿವೆ. `;
+      followups.forEach((task, index) => {
+        briefingText += `${index + 1}: ${task.beneficiary_name}, ${task.reason}. `;
+      });
+    } else {
+      briefingText = `You have ${followups.length} follow-up tasks scheduled for today. `;
+      followups.forEach((task, index) => {
+        briefingText += `Number ${index + 1}: ${task.beneficiary_name}, ${task.reason}. `;
+      });
+    }
+
+    speak(briefingText, selectedLanguage.synthesisCode);
   };
 
   return (
@@ -133,22 +184,20 @@ export default function DashboardScreen() {
           )}
         </div>
 
-        {/* Read aloud placeholder button (FR-12) */}
-        <div>
+        {/* Read aloud button (FR-12, GET /api/briefing) */}
+        <div className="flex gap-2">
           <button
             type="button"
-            onClick={handleReadAloudClick}
-            disabled={loadingFollowups || followups.length === 0}
-            className="w-full flex items-center justify-center space-x-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-semibold py-2 px-3 rounded-xl text-xs transition-colors min-h-[42px] disabled:opacity-50"
+            onClick={handleReadAloud}
+            disabled={loadingFollowups || followups.length === 0 || !isTtsSupported}
+            className={`flex-1 flex items-center justify-center space-x-1.5 font-semibold py-2 px-3 rounded-xl text-xs transition-colors min-h-[42px] disabled:opacity-50 ${
+              isSpeaking
+                ? 'bg-amber-100 text-amber-900 border border-amber-300 animate-pulse'
+                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
+            }`}
           >
-            <span>{t('btn_read_aloud')}</span>
+            <span>{isSpeaking ? t('btn_stop_audio') : t('btn_read_aloud')}</span>
           </button>
-
-          {audioNotice && (
-            <div className="mt-2 p-2 bg-emerald-100/90 text-emerald-900 text-xs rounded-lg text-center animate-fade-in">
-              ℹ️ {t('read_aloud_placeholder')}
-            </div>
-          )}
         </div>
 
         {/* Follow-ups Content: Loading / Error / Empty / List */}
@@ -294,7 +343,7 @@ export default function DashboardScreen() {
         )}
       </section>
 
-      {/* 6. Route Navigation Test Aids (Prompt 1.1 Test) */}
+      {/* 6. Route Navigation Test Aids */}
       <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl text-xs text-slate-600">
         <p className="font-semibold text-slate-700 mb-1">{t('route_quick_links')}</p>
         <div className="flex flex-wrap gap-2 mt-2">
@@ -303,6 +352,8 @@ export default function DashboardScreen() {
           <Link to="/confirm" className="text-emerald-700 underline font-medium">/confirm</Link>
           <span className="text-slate-300">•</span>
           <Link to="/beneficiary/BEN-101" className="text-emerald-700 underline font-medium">/beneficiary/BEN-101</Link>
+          <span className="text-slate-300">•</span>
+          <Link to="/voice-test" className="text-emerald-700 font-bold underline">/voice-test 🔬</Link>
         </div>
       </div>
     </div>

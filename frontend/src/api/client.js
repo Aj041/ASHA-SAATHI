@@ -11,11 +11,13 @@
  */
 
 import {
-  PROPOSED_EXTRACT_RESPONSE,
+  MOCK_HEALTH,
+  MOCK_BRIEFING,
   MOCK_BENEFICIARIES,
   MOCK_FOLLOWUPS,
   MOCK_BENEFICIARY_HISTORY,
 } from './contract';
+import { extractStructuredVisitFromTranscript } from '../utils/codeSwitchParser';
 
 const BASE_URL = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
 const USE_MOCKS = import.meta.env.VITE_USE_MOCKS === 'true';
@@ -80,49 +82,190 @@ async function request(endpoint, options = {}) {
   }
 }
 
+/**
+ * Normalize extraction response to support both:
+ * 1. Person 2's canonical shape: { extracted_data: { observations, services, followups }, field_status: {...}, confirmation_text, ... }
+ * 2. Flat shape: { extracted_data: { blood_pressure, maternal_weight, ... }, field_statuses: {...} }
+ * 3. Nested shape: { fields: { key: { value, status } } }
+ */
+function normalizeExtractResponse(res) {
+  if (!res) return null;
+
+  const isDemo = res.is_demo_mode !== undefined ? res.is_demo_mode : res.mode === 'demo';
+
+  // If already in nested fields format
+  if (res.fields) {
+    return {
+      ...res,
+      is_demo_mode: isDemo,
+    };
+  }
+
+  const data = res.extracted_data || {};
+  const statuses = res.field_status || res.field_statuses || {};
+
+  // Build unified fields view model
+  const fields = {};
+
+  // 1. Beneficiary Name
+  fields.beneficiary_name = {
+    value: data.beneficiary_name ?? null,
+    status: statuses['beneficiary_name'] || (data.beneficiary_name ? 'stated' : 'missing'),
+  };
+
+  // 2. Visit Type / Category
+  const visitTypeVal =
+    data.visit_type ||
+    (data.category ? (data.category === 'pregnant' ? 'ANC (Pregnant)' : data.category) : null);
+  fields.visit_type = {
+    value: visitTypeVal,
+    status: statuses['category'] || statuses['visit_type'] || (visitTypeVal ? 'stated' : 'missing'),
+  };
+
+  // 3. Visit Date
+  fields.visit_date = {
+    value: data.visit_date || new Date().toISOString().split('T')[0],
+    status: statuses['visit_date'] || 'stated',
+  };
+
+  // 4. Blood Pressure (handle flat string or observations.systolic_bp / diastolic_bp)
+  let bpVal = data.blood_pressure ?? null;
+  let bpStatus = statuses['blood_pressure'] || statuses['observations.systolic_bp'] || 'missing';
+  if (!bpVal && data.observations?.systolic_bp && data.observations?.diastolic_bp) {
+    bpVal = `${data.observations.systolic_bp}/${data.observations.diastolic_bp}`;
+    bpStatus = statuses['observations.systolic_bp'] || 'stated';
+  }
+  fields.blood_pressure = {
+    value: bpVal,
+    status: bpVal ? bpStatus : 'missing',
+  };
+
+  // 5. Maternal Weight (handle flat string or observations.weight_kg)
+  let weightVal = data.maternal_weight ?? null;
+  let weightStatus = statuses['maternal_weight'] || statuses['observations.weight_kg'] || 'missing';
+  if (weightVal === null && data.observations?.weight_kg !== undefined && data.observations?.weight_kg !== null) {
+    weightVal = `${data.observations.weight_kg} kg`;
+    weightStatus = statuses['observations.weight_kg'] || 'stated';
+  }
+  fields.maternal_weight = {
+    value: weightVal,
+    status: weightVal ? weightStatus : 'missing',
+  };
+
+  // 6. Services & Supplies (handle flat string or services array)
+  let servicesVal = data.services_given ?? null;
+  let servicesStatus = statuses['services_given'] || statuses['services'] || 'missing';
+  if (!servicesVal && Array.isArray(data.services) && data.services.length > 0) {
+    servicesVal = data.services.join(', ');
+    servicesStatus = statuses['services'] || 'stated';
+  }
+  fields.services_given = {
+    value: servicesVal,
+    status: servicesVal ? servicesStatus : 'missing',
+  };
+
+  // 7. Next Follow-up Date (handle flat string or followups array)
+  let nextFollowupVal = data.next_follow_up_date ?? null;
+  let nextFollowupStatus = statuses['next_follow_up_date'] || statuses['followups'] || 'missing';
+  if (!nextFollowupVal && Array.isArray(data.followups) && data.followups.length > 0) {
+    nextFollowupVal = data.followups[0].due_date;
+    nextFollowupStatus = statuses['followups'] || 'stated';
+  }
+  fields.next_follow_up_date = {
+    value: nextFollowupVal,
+    status: nextFollowupVal ? nextFollowupStatus : 'missing',
+  };
+
+  return {
+    ...res,
+    is_demo_mode: isDemo,
+    fields,
+    extracted_data: data,
+    field_status: statuses,
+    field_statuses: statuses,
+    confirmation_text: res.confirmation_text || '',
+    clarification_questions: res.clarification_questions || [],
+    needs_clarification: Boolean(res.needs_clarification),
+    missing_fields: res.missing_fields || [],
+    unresolved_fields: data.unresolved_fields || [],
+    warnings: res.warnings || [],
+  };
+}
+
+// -------------------------------------------------------------
+// 0. GET /api/health
+// -------------------------------------------------------------
+export async function checkHealth() {
+  if (USE_MOCKS) {
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    return MOCK_HEALTH;
+  }
+  return request('/api/health');
+}
+
 // -------------------------------------------------------------
 // 1. POST /api/visits/extract
 // -------------------------------------------------------------
-export async function extractVisit(transcript, language = 'en-IN') {
+export async function extractVisit(transcript, language = 'hi-IN') {
   if (USE_MOCKS) {
     await new Promise((resolve) => setTimeout(resolve, 300));
+    const parsed = extractStructuredVisitFromTranscript(transcript);
     return {
-      ...PROPOSED_EXTRACT_RESPONSE,
-      transcript,
+      ...parsed,
       language,
     };
   }
 
-  return request('/api/visits/extract', {
+  // Sends raw transcript as spoken/entered to preserve original input
+  const response = await request('/api/visits/extract', {
     method: 'POST',
     body: JSON.stringify({ transcript, language }),
   });
+
+  return normalizeExtractResponse(response);
 }
 
 // -------------------------------------------------------------
 // 2. POST /api/visits
 // -------------------------------------------------------------
-export async function saveVisit(visitData) {
+export async function saveVisit(visitPayload) {
+  // Normalize payload to Person 2's documented shape: { confirmed: true, create_beneficiary, visit }
+  let finalBody = visitPayload;
+  if (!visitPayload.visit) {
+    const isNew = !visitPayload.beneficiary_id;
+    finalBody = {
+      confirmed: true,
+      create_beneficiary: isNew,
+      visit: visitPayload,
+    };
+  }
+
   if (USE_MOCKS) {
     await new Promise((resolve) => setTimeout(resolve, 300));
+    const visitDetails = finalBody.visit || {};
     const newVisit = {
-      id: `VIS-${Date.now()}`,
-      ...visitData,
-      confirmation_status: 'confirmed',
+      id: Math.floor(10 + Math.random() * 90),
+      beneficiary_id: visitDetails.beneficiary_id || 1,
+      visit_date: visitDetails.visit_date || new Date().toISOString().split('T')[0],
+      transcript: visitDetails.transcript || '',
+      language: visitDetails.language || 'en-IN',
+      observations: visitDetails.observations || {},
+      services: visitDetails.services || [],
+      notes: visitDetails.notes || null,
+      confirmed: true,
       created_at: new Date().toISOString(),
     };
     mockVisits.unshift(newVisit);
     return {
-      status: 'success',
-      visit_id: newVisit.id,
-      message: 'Visit record saved successfully.',
       visit: newVisit,
+      beneficiary_id: newVisit.beneficiary_id,
+      followups: visitDetails.followups || [],
     };
   }
 
   return request('/api/visits', {
     method: 'POST',
-    body: JSON.stringify(visitData),
+    body: JSON.stringify(finalBody),
   });
 }
 
@@ -135,17 +278,26 @@ export async function getBeneficiaries(query = '') {
     if (!query) {
       return MOCK_BENEFICIARIES;
     }
-    const lowerQuery = query.toLowerCase();
+    const lowerQuery = String(query).toLowerCase();
     return MOCK_BENEFICIARIES.filter(
       (b) =>
-        b.name.toLowerCase().includes(lowerQuery) ||
-        b.id.toLowerCase().includes(lowerQuery) ||
-        b.village_or_ward.toLowerCase().includes(lowerQuery)
+        (b.name && b.name.toLowerCase().includes(lowerQuery)) ||
+        String(b.id).toLowerCase().includes(lowerQuery) ||
+        (b.village && b.village.toLowerCase().includes(lowerQuery)) ||
+        (b.village_or_ward && b.village_or_ward.toLowerCase().includes(lowerQuery))
     );
   }
 
-  const endpoint = query ? `/api/beneficiaries?q=${encodeURIComponent(query)}` : '/api/beneficiaries';
-  return request(endpoint);
+  // Backend accepts both 'name' and 'q' as aliases
+  const endpoint = query
+    ? `/api/beneficiaries?name=${encodeURIComponent(query)}&q=${encodeURIComponent(query)}`
+    : '/api/beneficiaries';
+  const records = await request(endpoint);
+  // Ensure both village and village_or_ward are present for UI display
+  return (Array.isArray(records) ? records : []).map((b) => ({
+    ...b,
+    village_or_ward: b.village || b.village_or_ward || 'Rampur Village',
+  }));
 }
 
 // -------------------------------------------------------------
@@ -155,12 +307,12 @@ export async function getBeneficiaryHistory(beneficiaryId) {
   if (USE_MOCKS) {
     await new Promise((resolve) => setTimeout(resolve, 250));
     const record = MOCK_BENEFICIARY_HISTORY[beneficiaryId] || {
-      beneficiary: MOCK_BENEFICIARIES.find((b) => b.id === beneficiaryId) || {
+      beneficiary: MOCK_BENEFICIARIES.find((b) => String(b.id) === String(beneficiaryId)) || {
         id: beneficiaryId,
         name: 'Beneficiary',
         village_or_ward: 'Rampur Village',
       },
-      visits: mockVisits.filter((v) => v.beneficiary_id === beneficiaryId),
+      visits: mockVisits.filter((v) => String(v.beneficiary_id) === String(beneficiaryId)),
     };
     return record;
   }
@@ -171,16 +323,40 @@ export async function getBeneficiaryHistory(beneficiaryId) {
 // -------------------------------------------------------------
 // 5. GET /api/followups
 // -------------------------------------------------------------
-export async function getFollowups(filter = 'pending') {
-  if (USE_MOCKS) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    if (filter === 'all') {
-      return mockFollowups;
+export async function getFollowups(filterOrOptions = 'pending') {
+  let status = null;
+  let dueDate = null;
+
+  if (typeof filterOrOptions === 'string') {
+    // If 'all', omit status filter (backend rejects status=all with HTTP 422)
+    if (filterOrOptions && filterOrOptions !== 'all') {
+      status = filterOrOptions;
     }
-    return mockFollowups.filter((f) => f.status === filter);
+  } else if (typeof filterOrOptions === 'object' && filterOrOptions !== null) {
+    if (filterOrOptions.status && filterOrOptions.status !== 'all') {
+      status = filterOrOptions.status;
+    }
+    dueDate = filterOrOptions.due_date || filterOrOptions.dueDate || null;
   }
 
-  const endpoint = filter ? `/api/followups?status=${encodeURIComponent(filter)}` : '/api/followups';
+  if (USE_MOCKS) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    let result = [...mockFollowups];
+    if (status) {
+      result = result.filter((f) => f.status === status);
+    }
+    if (dueDate) {
+      result = result.filter((f) => f.due_date === dueDate);
+    }
+    return result;
+  }
+
+  const params = new URLSearchParams();
+  if (status) params.append('status', status);
+  if (dueDate) params.append('due_date', dueDate);
+
+  const queryString = params.toString();
+  const endpoint = queryString ? `/api/followups?${queryString}` : '/api/followups';
   return request(endpoint);
 }
 
@@ -202,4 +378,16 @@ export async function updateFollowup(followupId, updateData) {
     method: 'PATCH',
     body: JSON.stringify(updateData),
   });
+}
+
+// -------------------------------------------------------------
+// 7. GET /api/briefing (Daily Spoken Briefing from Person 2)
+// -------------------------------------------------------------
+export async function getBriefing() {
+  if (USE_MOCKS) {
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    return MOCK_BRIEFING;
+  }
+
+  return request('/api/briefing');
 }

@@ -1,126 +1,215 @@
 /**
  * src/api/contract.js
  * Single source of truth for backend API response shapes and contracts.
- * Person 2 owns the backend schemas. All shared contracts are defined here.
+ * Synced with Person 2's backend/API_CONTRACT.md, backend/CONTRACT_ALIGNMENT.md, and openapi.json.
  *
  * All fields use snake_case.
  * Status values: 'stated' | 'uncertain' | 'missing'
  */
 
-// PROPOSED Contract Shapes (Agreed with Person 2)
-
+// Authoritative extract response matching Person 2's backend implementation
 export const PROPOSED_EXTRACT_RESPONSE = {
+  mode: 'demo',
   is_demo_mode: true,
+  extracted_data: {
+    beneficiary_name: 'Anita Rao',
+    age: 26,
+    category: 'pregnant',
+    village: 'Sample Village',
+    visit_date: '2026-11-28',
+    observations: {
+      systolic_bp: 118,
+      diastolic_bp: 78,
+      weight_kg: 54.0,
+      temperature_celsius: null,
+      pregnancy_month: 7,
+      pregnancy_weeks: null,
+    },
+    services: ['counselling', 'ifa_tablets'],
+    followups: [
+      {
+        due_date: '2026-12-05',
+        reason: 'ANC 3rd Checkup: BP monitoring & IFA distribution',
+      },
+    ],
+    unresolved_fields: [],
+  },
+  field_status: {
+    beneficiary_name: 'stated',
+    age: 'stated',
+    category: 'stated',
+    village: 'stated',
+    visit_date: 'stated',
+    'observations.systolic_bp': 'stated',
+    'observations.diastolic_bp': 'stated',
+    'observations.weight_kg': 'stated',
+    'observations.temperature_celsius': 'missing',
+    'observations.vaccination_status': 'missing',
+    services: 'stated',
+    followups: 'stated',
+  },
+  field_statuses: {
+    beneficiary_name: 'stated',
+    visit_type: 'stated',
+    visit_date: 'stated',
+    blood_pressure: 'stated',
+    maternal_weight: 'stated',
+    services_given: 'stated',
+    next_follow_up_date: 'stated',
+  },
+  missing_fields: [],
+  clarification_questions: [],
+  needs_clarification: false,
+  confirmation_text:
+    'Beneficiary: Anita Rao. Category: pregnant. Age: 26. Blood pressure: 118/78. Weight: 54.0 kg. Next follow-up: 2026-12-05. Please review and confirm; this has not been saved.',
+  // Normalized view for frontend UI components
   fields: {
-    beneficiary_name: { value: 'Sunita Devi', status: 'stated' },
-    visit_type: { value: 'ANC', status: 'stated' },
+    beneficiary_name: { value: 'Anita Rao', status: 'stated' },
+    visit_type: { value: 'ANC (Pregnant)', status: 'stated' },
     visit_date: { value: '2026-11-28', status: 'stated' },
-    blood_pressure: { value: '120/80', status: 'stated' },
-    maternal_weight: { value: null, status: 'missing' },
-    services_given: { value: 'IFA tablets, Nutrition counselling', status: 'stated' },
+    blood_pressure: { value: '118/78', status: 'stated' },
+    maternal_weight: { value: '54.0 kg', status: 'stated' },
+    services_given: { value: 'counselling, ifa_tablets', status: 'stated' },
     next_follow_up_date: { value: '2026-12-05', status: 'stated' },
   },
   warnings: [],
 };
 
+export const MOCK_BRIEFING = {
+  date: '2026-11-28',
+  due_today_count: 2,
+  overdue_count: 0,
+  pending_count: 2,
+  mode: 'demo',
+  is_demo_mode: true,
+  summary:
+    'Namaste Rekha ji. You have 2 follow-ups scheduled for today in Rampur Ward 4. First, Anita Rao for ANC 3rd visit BP check and IFA distribution. Second, Pooja Kumari for PNC infant weight check.',
+  briefing_text:
+    'Namaste Rekha ji. You have 2 follow-ups scheduled for today in Rampur Ward 4. First, Anita Rao for ANC 3rd visit BP check and IFA distribution. Second, Pooja Kumari for PNC infant weight check.',
+  briefing_text_hi:
+    'नमस्ते रेखा जी। आपके आज रामपुर वार्ड 4 में 2 फॉलो-अप हैं। पहला, अनीता राव का एएनसी रक्तचाप जांच और आईएफए वितरण। दूसरा, पूजा कुमारी के शिशु का वजन जांच।',
+  briefing_text_kn:
+    'ನಮಸ್ಕಾರ ರೇಖಾ ಅವರೇ. ನಿಮಗೆ ಇಂದು ರಾಂಪುರ ವಾರ್ಡ್ 4 ರಲ್ಲಿ 2 ಫಾಲೋ-ಅಪ್‌ಗಳಿವೆ. ಮೊದಲನೆಯದಾಗಿ ಅನಿತಾ ರಾವ್ ಅವರ ಎಎನ್‌ಸಿ ರಕ್ತದೊತ್ತಡ ತಪಾಸಣೆ. ಎರಡನೆಯದಾಗಿ ಪೂಜಾ ಕುಮಾರಿ ಅವರ ಮಗುವಿನ ತೂಕ ತಪಾಸಣೆ.',
+};
+
 export const MOCK_BENEFICIARIES = [
   {
-    id: 'BEN-101',
-    name: 'Sunita Devi',
-    age: 24,
-    village_or_ward: 'Rampur Village, Ward 4',
-    category: 'ANC (Pregnant)',
-    last_visit_date: '2026-11-28',
+    id: 1,
+    name: 'Anita Rao',
+    age: 26,
+    category: 'pregnant',
+    village: 'Sample Village',
+    village_or_ward: 'Sample Village, Ward 4',
+    created_at: '2026-11-28T10:00:00',
     contact_phone: '+91 98765 11101',
   },
   {
-    id: 'BEN-102',
+    id: 2,
     name: 'Pooja Kumari',
     age: 21,
+    category: 'postpartum',
+    village: 'Rampur Village',
     village_or_ward: 'Rampur Village, Ward 2',
-    category: 'PNC (Newborn 14 days)',
-    last_visit_date: '2026-11-20',
+    created_at: '2026-11-20T10:00:00',
     contact_phone: '+91 98765 11102',
   },
   {
-    id: 'BEN-103',
+    id: 3,
     name: 'Anjali Sharma',
     age: 28,
+    category: 'child',
+    village: 'Rampur Village',
     village_or_ward: 'Rampur Village, Ward 3',
-    category: 'Child Immunization (9 months)',
-    last_visit_date: '2026-11-10',
+    created_at: '2026-11-10T10:00:00',
     contact_phone: '+91 98765 11103',
   },
 ];
 
 export const MOCK_FOLLOWUPS = [
   {
-    id: 'TASK-201',
-    beneficiary_id: 'BEN-101',
-    beneficiary_name: 'Sunita Devi',
+    id: 1,
+    visit_id: 7,
+    beneficiary_id: 1,
+    beneficiary_name: 'Anita Rao',
     reason: 'ANC 3rd Checkup: BP monitoring & IFA distribution',
     due_date: '2026-11-28',
-    status: 'pending', // 'pending' | 'completed'
-    linked_visit_id: 'VIS-301',
-    priority: 'high',
+    status: 'pending',
+    created_at: '2026-11-28T10:00:00',
   },
   {
-    id: 'TASK-202',
-    beneficiary_id: 'BEN-102',
+    id: 2,
+    visit_id: 8,
+    beneficiary_id: 2,
     beneficiary_name: 'Pooja Kumari',
     reason: 'PNC home check: Infant weight & cord care review',
     due_date: '2026-11-28',
     status: 'pending',
-    linked_visit_id: 'VIS-302',
-    priority: 'normal',
+    created_at: '2026-11-20T10:00:00',
   },
   {
-    id: 'TASK-203',
-    beneficiary_id: 'BEN-103',
+    id: 3,
+    visit_id: 9,
+    beneficiary_id: 3,
     beneficiary_name: 'Anjali Sharma',
     reason: 'MR 1st dose & Vitamin A supplementation reminder',
     due_date: '2026-12-02',
     status: 'pending',
-    linked_visit_id: 'VIS-303',
-    priority: 'normal',
+    created_at: '2026-11-10T10:00:00',
   },
 ];
 
 export const MOCK_BENEFICIARY_HISTORY = {
+  1: {
+    beneficiary: MOCK_BENEFICIARIES[0],
+    visits: [
+      {
+        id: 7,
+        beneficiary_id: 1,
+        visit_date: '2026-11-28',
+        transcript:
+          'Visited Anita Rao today. Blood pressure was normal 118/78. Gave IFA tablets and scheduled next visit on 5th December.',
+        language: 'en-IN',
+        observations: {
+          systolic_bp: 118,
+          diastolic_bp: 78,
+          weight_kg: 54.0,
+        },
+        services: ['counselling', 'ifa_tablets'],
+        notes: null,
+        confirmed: true,
+        created_at: '2026-11-28T10:30:00',
+        followups: [MOCK_FOLLOWUPS[0]],
+      },
+    ],
+  },
   'BEN-101': {
     beneficiary: MOCK_BENEFICIARIES[0],
     visits: [
       {
-        id: 'VIS-301',
-        beneficiary_id: 'BEN-101',
+        id: 7,
+        beneficiary_id: 1,
         visit_date: '2026-11-28',
-        visit_type: 'ANC 3rd Checkup',
-        transcript: 'Visited Sunita Devi today. Blood pressure was normal 120/80. Gave IFA tablets and scheduled next visit on 5th December.',
-        confirmed_fields: {
-          beneficiary_name: 'Sunita Devi',
-          visit_type: 'ANC',
-          blood_pressure: '120/80',
-          next_follow_up_date: '2026-12-05',
-          services_given: 'IFA tablets distribution',
+        transcript:
+          'Visited Anita Rao today. Blood pressure was normal 118/78. Gave IFA tablets and scheduled next visit on 5th December.',
+        language: 'en-IN',
+        observations: {
+          systolic_bp: 118,
+          diastolic_bp: 78,
+          weight_kg: 54.0,
         },
-        confirmation_status: 'confirmed',
-        created_at: '2026-11-28T10:30:00Z',
-      },
-      {
-        id: 'VIS-290',
-        beneficiary_id: 'BEN-101',
-        visit_date: '2026-10-15',
-        visit_type: 'ANC 2nd Checkup',
-        transcript: 'Sunita Devi ANC 2nd visit. Weight 52kg. Nutrition counselled.',
-        confirmed_fields: {
-          beneficiary_name: 'Sunita Devi',
-          visit_type: 'ANC',
-          maternal_weight: '52kg',
-          next_follow_up_date: '2026-11-28',
-        },
-        confirmation_status: 'confirmed',
-        created_at: '2026-10-15T11:15:00Z',
+        services: ['counselling', 'ifa_tablets'],
+        notes: null,
+        confirmed: true,
+        created_at: '2026-11-28T10:30:00',
+        followups: [MOCK_FOLLOWUPS[0]],
       },
     ],
   },
+};
+
+export const MOCK_HEALTH = {
+  status: 'healthy',
+  service: 'ASHA Saathi Backend',
+  database: 'connected',
+  version: '0.1.0',
 };

@@ -14,12 +14,15 @@ LOCKED DECISIONS
 - Frontend: React + Vite + Tailwind CSS. Build output goes in frontend/dist (FastAPI serves it in Docker on port 3000).
 - Backend (dev): FastAPI on http://localhost:8000, CORS allows http://localhost:5173. No Vite proxy.
 - All JSON requests and responses use snake_case. No trailing slashes on API routes.
-- Endpoints: POST /api/visits/extract, POST /api/visits, GET /api/beneficiaries, GET /api/beneficiaries/:id/history, GET /api/followups, PATCH /api/followups/:id
-- Workflow: speak -> transcribe -> extract -> confirm/correct -> save -> follow-up. Nothing is saved as confirmed until the worker explicitly approves.
-- The app must never diagnose, prescribe, or invent values. Missing or uncertain fields are shown as missing, never filled in.
-- Voice is primary, but never rely on audio alone: always show a visible transcript and editable fields.
-- Demo uses fictional data only. The app must work without any API key and clearly label demo mode.
-- Do not claim language support that has not been tested.
+- Backend (Person 2, Python/FastAPI) endpoints: GET /api/health, POST /api/visits/extract, POST /api/visits, GET /api/beneficiaries, GET /api/beneficiaries/{id}/history, GET /api/followups, PATCH /api/followups/{id}, GET /api/briefing. Exact shapes come from backend/API_CONTRACT.md and /openapi.json, not from memory or guesses.
+- Backend extraction and validation are authoritative. Always send the ORIGINAL transcript (as spoken/typed, before any client-side harmonizing) to POST /api/visits/extract. Harmonized text is for the UI only.
+- Missing values are shown as missing. Never show or read a missing value as zero.
+- Corrections are tap-to-edit only. After any correction, the read-back text is regenerated from the corrected values before saving.
+- Read-back fields (kept in one config constant): beneficiary name, visit date, measurements with units (BP, weight), next follow-up date.
+- No clinical or value warnings. Show only: "Worker confirmation required: AI extraction is an initial draft. Always verify values before saving."
+- Duplicate beneficiaries: show matches and ask the worker to pick one or explicitly create a new one. Never merge automatically.
+- Data states are draft, confirmed, failed-to-save. A cancelled draft is never saved.
+- JavaScript (ES modules + JSX), React 18, Vite, Tailwind. Languages come only from src/config/languages.js.
 
 CONSTRAINTS
 - Free tier and open source only. No paid services without my approval.

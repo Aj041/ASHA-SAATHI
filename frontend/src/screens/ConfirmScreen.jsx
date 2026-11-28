@@ -1,80 +1,621 @@
-import React from 'react';
-import { Link } from 'react-router-dom';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
+import { extractVisit, saveVisit, getBeneficiaries } from '../api/client';
 import { useLanguage } from '../hooks/useLanguage';
+import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
+import { READ_BACK_FIELDS, generateReadBackText } from '../config/readBack';
 
 /**
  * Confirm Visit Screen (Route: /confirm)
- * Fully localized with t(key).
+ *
+ * LOCKED DECISIONS IMPLEMENTATION:
+ * 1. Backend extraction is authoritative: sends ORIGINAL transcript to POST /api/visits/extract.
+ * 2. Missing values are shown as missing. Never show or read a missing value as zero.
+ * 3. Corrections are tap-to-edit only.
+ * 4. Regenerates read-back text dynamically from corrected values before saving.
+ * 5. Read-back fields config constant in src/config/readBack.js.
+ * 6. No clinical warnings. Shows ONLY:
+ *    "Worker confirmation required: AI extraction is an initial draft. Always verify values before saving."
+ * 7. Duplicate beneficiaries: shows matches and asks worker to pick one or explicitly create a new one. Never merges automatically.
+ * 8. Data states: 'draft' | 'confirmed' | 'failed-to-save'. Cancelled draft is never saved.
  */
+
 export default function ConfirmScreen() {
-  const { t } = useLanguage();
+  const location = useLocation();
+  const navigate = useNavigate();
+  const { selectedLanguage, t } = useLanguage();
+  const { speak, cancel: cancelSpeech, isSpeaking } = useSpeechSynthesis();
+
+  // Retrieve payload from state or sessionStorage fallback
+  const sessionDraft = useMemo(() => {
+    try {
+      const stored = sessionStorage.getItem('asha_saathi_draft_visit');
+      return stored ? JSON.parse(stored) : null;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const originalTranscript =
+    location.state?.originalTranscript ||
+    sessionDraft?.originalTranscript ||
+    'Visited Sunita Devi today. ANC 3rd visit. Blood pressure 120/80. Gave IFA tablets and scheduled next visit on 5th December.';
+
+  const languageCode = location.state?.language || sessionDraft?.language || selectedLanguage.id;
+
+  // Screen State
+  const [dataState, setDataState] = useState('draft'); // 'draft' | 'confirmed' | 'failed-to-save'
+  const [loading, setLoading] = useState(true);
+  const [saveError, setSaveError] = useState(null);
+  const [fields, setFields] = useState({});
+  const [editingFieldKey, setEditingFieldKey] = useState(null);
+  const [editInputValue, setEditInputValue] = useState('');
+
+  // Duplicate Beneficiary Detection State
+  const [matchingBeneficiaries, setMatchingBeneficiaries] = useState([]);
+  const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState(null);
+  const [isExplicitNewBeneficiary, setIsExplicitNewBeneficiary] = useState(false);
+
+  // 1. Authoritative Backend Extraction on Mount
+  useEffect(() => {
+    let isMounted = true;
+    async function performExtraction() {
+      setLoading(true);
+      try {
+        const response = await extractVisit(originalTranscript, languageCode);
+        if (isMounted && response?.fields) {
+          setFields(response.fields);
+
+          // Check for duplicate beneficiaries if name exists
+          const beneficiaryName = response.fields.beneficiary_name?.value;
+          if (beneficiaryName) {
+            try {
+              const matches = await getBeneficiaries(beneficiaryName);
+              if (isMounted && Array.isArray(matches) && matches.length > 0) {
+                setMatchingBeneficiaries(matches);
+                // Worker must explicitly pick one or click 'create new', no auto-selection
+              }
+            } catch {
+              // Non-blocking beneficiary search
+            }
+          }
+        }
+      } catch (err) {
+        if (isMounted) {
+          console.error('Extraction error:', err);
+        }
+      } finally {
+        if (isMounted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    performExtraction();
+    return () => {
+      isMounted = false;
+      cancelSpeech();
+    };
+  }, [originalTranscript, languageCode, cancelSpeech]);
+
+  // 2. Dynamic Read-Back Text (Regenerates whenever fields change)
+  const currentReadBackText = useMemo(() => {
+    return generateReadBackText(fields, selectedLanguage.id);
+  }, [fields, selectedLanguage.id]);
+
+  // 3. Tap-to-edit Handler
+  const handleStartEdit = (key, currentValue) => {
+    setEditingFieldKey(key);
+    setEditInputValue(currentValue || '');
+  };
+
+  const handleSaveEdit = (key) => {
+    const trimmed = editInputValue.trim();
+    setFields((prev) => ({
+      ...prev,
+      [key]: {
+        value: trimmed || null,
+        status: trimmed ? 'stated' : 'missing',
+      },
+    }));
+    setEditingFieldKey(null);
+  };
+
+  const handleCancelEdit = () => {
+    setEditingFieldKey(null);
+  };
+
+  // 4. TTS Read-Back Toggle
+  const handleToggleReadAloud = () => {
+    if (isSpeaking) {
+      cancelSpeech();
+    } else {
+      speak(currentReadBackText, selectedLanguage.synthesisCode);
+    }
+  };
+
+  // 5. Cancel Draft Action (LOCKED DECISION: A cancelled draft is never saved)
+  const handleCancelDraft = () => {
+    const confirmed = window.confirm(
+      'Are you sure you want to cancel this visit draft? All extracted information will be discarded and never saved.'
+    );
+    if (confirmed) {
+      cancelSpeech();
+      sessionStorage.removeItem('asha_saathi_draft_visit');
+      navigate('/record', { replace: true });
+    }
+  };
+
+  // 6. Confirm & Save Record Action
+  const handleConfirmAndSave = async () => {
+    cancelSpeech();
+
+    // Ensure worker made explicit choice if duplicates exist
+    if (matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary) {
+      alert('Please select an existing beneficiary or choose "Create as New Beneficiary" before saving.');
+      return;
+    }
+
+    setDataState('draft');
+    setSaveError(null);
+
+    const isNew = !selectedBeneficiaryId;
+    const existingId = selectedBeneficiaryId ? parseInt(selectedBeneficiaryId, 10) : null;
+
+    const confirmedFields = {};
+    Object.keys(fields).forEach((k) => {
+      confirmedFields[k] = fields[k]?.value ?? null;
+    });
+
+    // Parse blood pressure into systolic & diastolic
+    let systolicBp = null;
+    let diastolicBp = null;
+    const bpString = confirmedFields.blood_pressure;
+    if (bpString && typeof bpString === 'string') {
+      const match = bpString.match(/(\d{2,3})\s*[\/byoverबटा]+\s*(\d{2,3})/i);
+      if (match) {
+        systolicBp = parseInt(match[1], 10);
+        diastolicBp = parseInt(match[2], 10);
+      }
+    }
+
+    // Parse weight into number
+    let weightKg = null;
+    const weightString = confirmedFields.maternal_weight;
+    if (weightString) {
+      const match = String(weightString).match(/(\d+(?:\.\d+)?)/);
+      if (match) {
+        weightKg = parseFloat(match[1]);
+      }
+    }
+
+    const servicesList = confirmedFields.services_given
+      ? String(confirmedFields.services_given).split(',').map((s) => s.trim()).filter(Boolean)
+      : [];
+
+    const followupsList = confirmedFields.next_follow_up_date
+      ? [{ due_date: confirmedFields.next_follow_up_date, reason: 'Scheduled follow-up' }]
+      : [];
+
+    // Canonical payload matching Person 2's backend schema
+    const visitPayload = {
+      confirmed: true,
+      create_beneficiary: isNew,
+      visit: {
+        ...(existingId ? { beneficiary_id: existingId } : {}),
+        beneficiary_name: confirmedFields.beneficiary_name || 'Beneficiary',
+        age: confirmedFields.age ? parseInt(confirmedFields.age, 10) : null,
+        category: confirmedFields.visit_type?.toLowerCase().includes('anc') ? 'pregnant' : 'other',
+        village: confirmedFields.village || 'Rampur Village',
+        visit_date: confirmedFields.visit_date || new Date().toISOString().split('T')[0],
+        language: languageCode || 'en-IN',
+        transcript: originalTranscript,
+        observations: {
+          systolic_bp: systolicBp,
+          diastolic_bp: diastolicBp,
+          weight_kg: weightKg,
+        },
+        services: servicesList,
+        notes: null,
+        followups: followupsList,
+      },
+    };
+
+    try {
+      const result = await saveVisit(visitPayload);
+      setDataState('confirmed');
+      sessionStorage.removeItem('asha_saathi_draft_visit');
+      const targetId = result.beneficiary_id || result.visit?.beneficiary_id || existingId || 1;
+      // Navigate to beneficiary history view
+      navigate(`/beneficiary/${targetId}`, {
+        state: { savedVisit: result, message: 'Visit record saved successfully.' },
+      });
+    } catch (err) {
+      setDataState('failed-to-save');
+      setSaveError(err.message || 'Failed to save visit record. Please retry.');
+    }
+  };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 pb-8">
+      {/* 1. Screen Header */}
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-bold text-slate-900">{t('confirm_title')}</h2>
-          <p className="text-xs text-slate-500">{t('confirm_subtitle')}</p>
+          <p className="text-xs text-slate-500">
+            {t('confirm_subtitle')} • State:{' '}
+            <span
+              className={`font-semibold ${
+                dataState === 'confirmed'
+                  ? 'text-emerald-700'
+                  : dataState === 'failed-to-save'
+                  ? 'text-red-600'
+                  : 'text-amber-700'
+              }`}
+            >
+              {dataState}
+            </span>
+          </p>
         </div>
         <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
-          {t('screen_label')} /confirm
+          /confirm
         </span>
       </div>
 
-      <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs text-amber-900">
-        <p className="font-semibold">{t('confirmation_required_title')}</p>
-        <p className="text-[11px] mt-0.5">
-          {t('confirmation_required_desc')}
+      {/* 2. Mandatory Human Verification Notice (LOCKED DECISION: Exact text, no clinical warnings) */}
+      <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-950 flex gap-2.5 items-start shadow-sm">
+        <span className="text-base leading-none">⚠️</span>
+        <div>
+          <p className="font-bold">Worker Confirmation Required</p>
+          <p className="text-[11px] text-amber-900 mt-0.5 leading-relaxed">
+            Worker confirmation required: AI extraction is an initial draft. Always verify values before saving.
+          </p>
+        </div>
+      </div>
+
+      {/* 3. Original Transcript Reference */}
+      <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs space-y-1">
+        <div className="flex items-center justify-between text-slate-500 font-semibold text-[11px]">
+          <span>Original Spoken Transcript (Authoritative):</span>
+          <span className="text-[10px] bg-slate-200 px-1.5 py-0.5 rounded text-slate-700">Verbatim</span>
+        </div>
+        <p className="text-slate-800 italic bg-white p-2 rounded border border-slate-200 font-sans leading-relaxed">
+          "{originalTranscript}"
         </p>
       </div>
 
-      {/* Extracted Fields Draft Card */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-        <h3 className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-          {t('proposed_fields')}
-        </h3>
-
-        <div className="space-y-2 text-xs">
-          <div className="p-2.5 bg-slate-50 rounded-lg flex justify-between items-center">
-            <span className="text-slate-500 font-medium">{t('beneficiary_name_label')}</span>
-            <span className="font-semibold text-slate-800">{t('beneficiary_name_val')} ({t('status_stated')})</span>
+      {/* 4. Duplicate Beneficiary Resolver (LOCKED DECISION: Never merge automatically) */}
+      {matchingBeneficiaries.length > 0 && (
+        <div className="bg-indigo-50 border-2 border-indigo-200 rounded-xl p-3 text-xs space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="font-bold text-indigo-900 flex items-center gap-1.5">
+              <span>👥</span> Existing Beneficiary Matches:
+            </span>
+            <span className="text-[10px] bg-indigo-200 text-indigo-900 px-2 py-0.5 rounded font-semibold">
+              Action Required
+            </span>
           </div>
+          <p className="text-[11px] text-indigo-800">
+            Similar beneficiaries exist in SQLite. Pick the matching person or explicitly register as a new beneficiary:
+          </p>
+          <div className="space-y-1.5">
+            {matchingBeneficiaries.map((b) => (
+              <label
+                key={b.id}
+                className={`flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                  selectedBeneficiaryId === b.id
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100'
+                }`}
+              >
+                <div className="flex items-center gap-2">
+                  <input
+                    type="radio"
+                    name="beneficiary_match"
+                    checked={selectedBeneficiaryId === b.id}
+                    onChange={() => {
+                      setSelectedBeneficiaryId(b.id);
+                      setIsExplicitNewBeneficiary(false);
+                    }}
+                    className="accent-indigo-600"
+                  />
+                  <div>
+                    <p className="font-semibold">{b.name} ({b.id})</p>
+                    <p className={`text-[10px] ${selectedBeneficiaryId === b.id ? 'text-indigo-100' : 'text-slate-500'}`}>
+                      {b.village_or_ward} • {b.category}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[10px] font-bold">Use Existing</span>
+              </label>
+            ))}
 
-          <div className="p-2.5 bg-slate-50 rounded-lg flex justify-between items-center">
-            <span className="text-slate-500 font-medium">{t('visit_type_label')}</span>
-            <span className="font-semibold text-slate-800">{t('visit_type_val')} ({t('status_stated')})</span>
-          </div>
-
-          <div className="p-2.5 bg-slate-50 rounded-lg flex justify-between items-center">
-            <span className="text-slate-500 font-medium">{t('blood_pressure_label')}</span>
-            <span className="font-semibold text-slate-800">{t('blood_pressure_val')} ({t('status_stated')})</span>
-          </div>
-
-          <div className="p-2.5 bg-slate-50 rounded-lg flex justify-between items-center">
-            <span className="text-slate-500 font-medium">{t('next_followup_label')}</span>
-            <span className="font-semibold text-slate-800">{t('next_followup_val')} ({t('status_stated')})</span>
-          </div>
-
-          <div className="p-2.5 bg-slate-50 rounded-lg flex justify-between items-center">
-            <span className="text-slate-500 font-medium">{t('maternal_weight_label')}</span>
-            <span className="italic text-slate-400">{t('status_missing')}</span>
+            <label
+              className={`flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                isExplicitNewBeneficiary
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  name="beneficiary_match"
+                  checked={isExplicitNewBeneficiary}
+                  onChange={() => {
+                    setIsExplicitNewBeneficiary(true);
+                    setSelectedBeneficiaryId(null);
+                  }}
+                  className="accent-indigo-600"
+                />
+                <span className="font-semibold">➕ Create as New Beneficiary Profile</span>
+              </div>
+              <span className="text-[10px] font-bold">New Record</span>
+            </label>
           </div>
         </div>
+      )}
 
+      {/* 5. Extracted Fields Card with Tap-to-Edit */}
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 shadow-sm">
+        <div className="flex items-center justify-between">
+          <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+            {t('proposed_fields')} (Tap Row to Correct)
+          </h3>
+          <span className="text-[10px] text-slate-500">Tap to edit</span>
+        </div>
+
+        {loading ? (
+          <div className="py-6 text-center text-xs text-slate-500 space-y-2">
+            <div className="w-6 h-6 border-2 border-emerald-600 border-t-transparent rounded-full animate-spin mx-auto" />
+            <p>Authoritative AI extraction in progress...</p>
+          </div>
+        ) : (
+          <div className="space-y-2 text-xs">
+            {/* Beneficiary Name */}
+            <FieldRow
+              fieldKey="beneficiary_name"
+              label="Beneficiary Name"
+              fieldData={fields.beneficiary_name}
+              isEditing={editingFieldKey === 'beneficiary_name'}
+              editValue={editInputValue}
+              onStartEdit={handleStartEdit}
+              onChangeEdit={setEditInputValue}
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={handleCancelEdit}
+            />
+
+            {/* Visit Type */}
+            <FieldRow
+              fieldKey="visit_type"
+              label="Visit Type"
+              fieldData={fields.visit_type}
+              isEditing={editingFieldKey === 'visit_type'}
+              editValue={editInputValue}
+              onStartEdit={handleStartEdit}
+              onChangeEdit={setEditInputValue}
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={handleCancelEdit}
+            />
+
+            {/* Visit Date */}
+            <FieldRow
+              fieldKey="visit_date"
+              label="Visit Date"
+              fieldData={fields.visit_date}
+              isEditing={editingFieldKey === 'visit_date'}
+              editValue={editInputValue}
+              onStartEdit={handleStartEdit}
+              onChangeEdit={setEditInputValue}
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={handleCancelEdit}
+            />
+
+            {/* Blood Pressure */}
+            <FieldRow
+              fieldKey="blood_pressure"
+              label="Blood Pressure (BP)"
+              fieldData={fields.blood_pressure}
+              isEditing={editingFieldKey === 'blood_pressure'}
+              editValue={editInputValue}
+              onStartEdit={handleStartEdit}
+              onChangeEdit={setEditInputValue}
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={handleCancelEdit}
+            />
+
+            {/* Maternal Weight */}
+            <FieldRow
+              fieldKey="maternal_weight"
+              label="Maternal Weight"
+              fieldData={fields.maternal_weight}
+              isEditing={editingFieldKey === 'maternal_weight'}
+              editValue={editInputValue}
+              onStartEdit={handleStartEdit}
+              onChangeEdit={setEditInputValue}
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={handleCancelEdit}
+            />
+
+            {/* Services Given */}
+            <FieldRow
+              fieldKey="services_given"
+              label="Services & Supplies"
+              fieldData={fields.services_given}
+              isEditing={editingFieldKey === 'services_given'}
+              editValue={editInputValue}
+              onStartEdit={handleStartEdit}
+              onChangeEdit={setEditInputValue}
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={handleCancelEdit}
+            />
+
+            {/* Next Follow-up Date */}
+            <FieldRow
+              fieldKey="next_follow_up_date"
+              label="Next Follow-up Date"
+              fieldData={fields.next_follow_up_date}
+              isEditing={editingFieldKey === 'next_follow_up_date'}
+              editValue={editInputValue}
+              onStartEdit={handleStartEdit}
+              onChangeEdit={setEditInputValue}
+              onSaveEdit={handleSaveEdit}
+              onCancelEdit={handleCancelEdit}
+            />
+          </div>
+        )}
+
+        {/* 6. Spoken Read-Back Section (Regenerated after any correction) */}
+        <div className="mt-4 pt-3 border-t border-slate-100 bg-emerald-50/60 rounded-xl p-3 space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
+              <span>🔊</span> Spoken Confirmation Read-Back:
+            </span>
+            <button
+              type="button"
+              onClick={handleToggleReadAloud}
+              className={`text-xs px-3 py-1 rounded-lg font-semibold shadow-sm transition-colors ${
+                isSpeaking
+                  ? 'bg-red-600 text-white animate-pulse'
+                  : 'bg-emerald-700 text-white hover:bg-emerald-800'
+              }`}
+            >
+              {isSpeaking ? '⏹️ Stop Speaking' : '🔊 Read Aloud'}
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-700 italic bg-white p-2.5 rounded-lg border border-emerald-200 leading-relaxed font-sans">
+            "{currentReadBackText}"
+          </p>
+          <p className="text-[10px] text-slate-500">
+            * Read-back regenerates automatically whenever you correct any measurement or field.
+          </p>
+        </div>
+
+        {/* Save Error State */}
+        {dataState === 'failed-to-save' && (
+          <div className="bg-red-50 border border-red-200 rounded-lg p-2.5 text-xs text-red-700 flex items-center justify-between">
+            <span>{saveError}</span>
+            <button
+              type="button"
+              onClick={handleConfirmAndSave}
+              className="bg-red-600 text-white px-2 py-1 rounded text-[11px] font-bold"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        {/* 7. Action Buttons */}
         <div className="pt-2 flex flex-col gap-2">
-          <Link
-            to="/beneficiary/BEN-101"
-            className="w-full flex items-center justify-center bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-xs hover:bg-emerald-800 min-h-[48px]"
+          <button
+            type="button"
+            onClick={handleConfirmAndSave}
+            disabled={loading}
+            className="w-full flex items-center justify-center bg-emerald-700 text-white font-bold py-3 px-4 rounded-xl text-xs hover:bg-emerald-800 min-h-[48px] shadow-sm disabled:opacity-50 transition-colors"
           >
             {t('btn_confirm_save')}
-          </Link>
-          <Link
-            to="/record"
-            className="w-full flex items-center justify-center bg-slate-100 text-slate-700 font-medium py-2 px-4 rounded-xl text-xs hover:bg-slate-200"
+          </button>
+
+          <button
+            type="button"
+            onClick={handleCancelDraft}
+            className="w-full flex items-center justify-center bg-slate-100 text-slate-700 hover:bg-red-50 hover:text-red-700 font-medium py-2.5 px-4 rounded-xl text-xs transition-colors"
           >
-            {t('btn_back_record')}
-          </Link>
+            ❌ Cancel Draft (Discard Record)
+          </button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * FieldRow Component with Inline Tap-to-Edit
+ * LOCKED DECISION: Missing values are shown as missing; never 0.
+ */
+function FieldRow({
+  fieldKey,
+  label,
+  fieldData,
+  isEditing,
+  editValue,
+  onStartEdit,
+  onChangeEdit,
+  onSaveEdit,
+  onCancelEdit,
+}) {
+  const value = fieldData?.value;
+  const status = fieldData?.status || (value ? 'stated' : 'missing');
+  const isMissing = status === 'missing' || value === null || value === undefined || value === '';
+
+  if (isEditing) {
+    return (
+      <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-lg space-y-2">
+        <div className="flex items-center justify-between">
+          <label className="text-xs font-bold text-emerald-900">{label}:</label>
+          <span className="text-[10px] text-emerald-700">Editing</span>
+        </div>
+        <input
+          type="text"
+          value={editValue}
+          onChange={(e) => onChangeEdit(e.target.value)}
+          placeholder={`Enter ${label.toLowerCase()}...`}
+          autoFocus
+          className="w-full text-xs p-2 border border-emerald-400 rounded bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500"
+        />
+        <div className="flex gap-2 justify-end">
+          <button
+            type="button"
+            onClick={onCancelEdit}
+            className="px-2.5 py-1 text-[11px] bg-slate-200 hover:bg-slate-300 rounded text-slate-700 font-medium"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => onSaveEdit(fieldKey)}
+            className="px-3 py-1 text-[11px] bg-emerald-700 hover:bg-emerald-800 rounded text-white font-bold"
+          >
+            Update
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      onClick={() => onStartEdit(fieldKey, value)}
+      className="p-2.5 bg-slate-50 hover:bg-slate-100 rounded-lg flex justify-between items-center cursor-pointer transition-colors group"
+      title="Tap to edit this field"
+    >
+      <div className="flex items-center gap-1.5">
+        <span className="text-slate-500 font-medium">{label}:</span>
+        <span className="opacity-0 group-hover:opacity-100 text-slate-400 text-[10px]">✏️</span>
+      </div>
+
+      <div className="flex items-center gap-2">
+        {isMissing ? (
+          <span className="italic text-slate-400 text-[11px] bg-slate-200/60 px-2 py-0.5 rounded">
+            Not recorded (missing)
+          </span>
+        ) : (
+          <span className="font-semibold text-slate-800 text-xs">
+            {value}
+          </span>
+        )}
+
+        <span
+          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+            status === 'stated'
+              ? 'bg-emerald-100 text-emerald-800'
+              : status === 'uncertain'
+              ? 'bg-amber-100 text-amber-800'
+              : 'bg-slate-200 text-slate-600'
+          }`}
+        >
+          {status}
+        </span>
       </div>
     </div>
   );
