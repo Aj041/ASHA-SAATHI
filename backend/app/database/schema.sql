@@ -31,6 +31,21 @@ CREATE TABLE IF NOT EXISTS followups (
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS extraction_drafts (
+    draft_id TEXT PRIMARY KEY,
+    original_transcript TEXT,
+    language TEXT NOT NULL,
+    visit_date TEXT NOT NULL,
+    extracted_data TEXT,
+    unresolved_fields TEXT,
+    mode TEXT NOT NULL CHECK (mode IN ('ai', 'demo')),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    consumed_at TEXT,
+    saved_visit_id INTEGER REFERENCES visits(id)
+);
+
 CREATE INDEX IF NOT EXISTS idx_beneficiaries_name ON beneficiaries(name);
 CREATE INDEX IF NOT EXISTS idx_visits_beneficiary_id ON visits(beneficiary_id);
 CREATE INDEX IF NOT EXISTS idx_followups_status_due_date ON followups(status, due_date);
+CREATE INDEX IF NOT EXISTS idx_extraction_drafts_expiry ON extraction_drafts(expires_at);

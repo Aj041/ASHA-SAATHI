@@ -26,6 +26,8 @@ def beneficiaries(
 def save_visit(request: ConfirmedVisitRequest):
     try:
         return api_service.create_visit(request)
+    except api_service.DraftError as exc:
+        raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except LookupError as exc:
@@ -65,4 +67,6 @@ def daily_briefing():
 
 @router.post("/visits/extract", response_model=ExtractionResponse)
 def extract_visit(request: VisitExtractionRequest):
-    return extraction_service.extract_visit(request)
+    response = extraction_service.extract_visit(request)
+    draft_id = api_service.create_extraction_draft(request, response)
+    return response.model_copy(update={"draft_id": draft_id})

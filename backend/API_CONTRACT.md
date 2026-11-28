@@ -150,3 +150,26 @@ The frontend should let the worker correct `extracted_data`, keep unknown values
 ## Browser CORS
 
 The backend allows `http://localhost:5173` and `http://127.0.0.1:5173` by default, with GET/POST/PATCH and Accept/Content-Type headers. `CORS_ORIGINS` can specify additional comma-separated development origins. Credentials are not enabled. CORS does not authenticate API users; keep this unauthenticated prototype on a trusted local network and use synthetic records only.
+# Extraction drafts and confirmed saves
+
+`POST /api/visits/extract` now persists a temporary extraction draft and adds `draft_id` (UUID string) to the existing response. It does not create a beneficiary, visit, or follow-up. Drafts expire after 30 minutes by default; set `EXTRACTION_DRAFT_TTL_SECONDS` to an integer from 60 to 86400. Timestamps are UTC and timezone-aware. Expired rows are cleaned up during later extraction requests. Successful saves clear the draft transcript and extraction payload while retaining a small replay marker for seven days.
+
+Example extraction response (existing fields omitted here only for brevity):
+
+```json
+{"draft_id":"0a2c9148-0aa5-4fb3-9c2c-7978d5406e26","extracted_data":{"beneficiary_name":"Anita","transcript":"Anita, BP 120/80","unresolved_fields":[]},"field_status":{"beneficiary_name":"stated"},"missing_fields":[],"clarification_questions":[],"needs_clarification":false,"confirmation_text":"...","mode":"demo","is_demo_mode":true}
+```
+
+For extraction-based saving, send the same `draft_id` with the corrected `visit`, `confirmed: true`, and `create_beneficiary` when applicable. Preserve `visit.transcript` exactly as returned; edits belong in structured fields. The server derives blockers from stored extraction data, ignoring client edits to `unresolved_fields`; each blocker must have a valid value. Pydantic validates the complete visit, including dates and follow-up values. Workers may correct previously extracted values as well as uncertain ones. The server does not infer diagnoses or recommendations.
+
+```json
+{"draft_id":"0a2c9148-0aa5-4fb3-9c2c-7978d5406e26","visit":{"beneficiary_name":"Anita Rao","beneficiary_id":null,"age":26,"category":"pregnant","village":null,"visit_date":"2026-11-28","language":"en-IN","transcript":"Anita, BP 120/80","observations":{"systolic_bp":122,"diastolic_bp":82},"services":[],"notes":null,"followups":[],"unresolved_fields":[]},"confirmed":true,"create_beneficiary":true}
+```
+
+Draft save errors use `{"detail":{"code":"...","message":"..."}}`: `unknown_draft` (404; re-extract), `draft_expired` (410; re-extract and review), `draft_consumed` (409; fetch saved state/history instead of retrying), `transcript_mismatch` (422; restore original transcript), `unresolved_clarification` (422; correct the listed fields), `invalid_correction` (422; restore authoritative language/date), `invalid_beneficiary` (400 when creation confirmation is missing, 404 for an unknown selected beneficiary), and `unconfirmed_save` (400; review and confirm). Invalid structured models return FastAPI 422 validation details. Failed validation or database work rolls back the draft claim and all visit records. Repeated successful submissions get 409 and cannot create duplicate visits.
+
+`draft_id` remains optional temporarily for backward compatibility. Requests without it use the legacy direct-save path and are not protected by server-tracked extraction blockers or replay protection. This is an explicit integrity bypass. After Person 1 integrates draft state, make `draft_id` required for extraction saves; retain a separate, clearly identified manual-entry review flow if needed. `confirmed` represents client assertion and does not prove worker identity or human review.
+
+Set `REQUIRE_EXTRACTION_DRAFT=true` to reject saves without a draft ID (`draft_required`, 400). The default is `false` for the frontend transition period; only server environment configuration controls this behavior. Draft related codes currently use `draft_expired` and `draft_consumed` for compatibility with this contract (some client SDKs may call these `expired_draft` and `consumed_draft`). A server detected invalid structured correction returns `invalid_correction`; malformed Pydantic fields retain FastAPI's standard 422 response.
+
+Frontend handoff: retain `draft_id`, original `transcript`, and the structured `extracted_data` in screen state from extraction through correction and save. Send the same ID and transcript on save; corrected values replace structured fields. On expiry, re-extract and repeat review. On consumed response, do not submit again.

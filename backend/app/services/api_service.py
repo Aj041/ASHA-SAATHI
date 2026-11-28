@@ -2,11 +2,86 @@
 
 import json
 import sqlite3
-from datetime import date
+import os
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from uuid import uuid4
 
 from app.database.db import get_db
-from app.models import ConfirmedVisitRequest, FollowupStatus, FollowupStatusUpdate
+from app.models import ConfirmedVisitRequest, ExtractionResponse, FollowupStatus, FollowupStatusUpdate
+
+
+class DraftError(Exception):
+    def __init__(self, code: str, message: str, status_code: int):
+        self.code, self.message, self.status_code = code, message, status_code
+        super().__init__(message)
+
+
+def _utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _ttl_seconds() -> int:
+    try:
+        value = int(os.getenv("EXTRACTION_DRAFT_TTL_SECONDS", "1800"))
+    except ValueError as exc:
+        raise RuntimeError("EXTRACTION_DRAFT_TTL_SECONDS must be an integer") from exc
+    if not 60 <= value <= 86400:
+        raise RuntimeError("EXTRACTION_DRAFT_TTL_SECONDS must be between 60 and 86400")
+    return value
+
+
+def _drafts_required() -> bool:
+    return os.getenv("REQUIRE_EXTRACTION_DRAFT", "false").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def create_extraction_draft(request, response: ExtractionResponse) -> str:
+    now = _utcnow()
+    draft_id = str(uuid4())
+    with get_db() as db:
+        db.execute("DELETE FROM extraction_drafts WHERE expires_at <= ? OR (consumed_at IS NOT NULL AND consumed_at < ?)",
+                   (now.isoformat(), (now - timedelta(days=7)).isoformat()))
+        db.execute("""INSERT INTO extraction_drafts
+            (draft_id, original_transcript, language, visit_date, extracted_data, unresolved_fields,
+             mode, created_at, expires_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (draft_id, request.transcript, request.language.value,
+             response.extracted_data.visit_date.isoformat(),
+             json.dumps(response.extracted_data.model_dump(mode="json"), ensure_ascii=False),
+             json.dumps(response.missing_fields), response.mode, now.isoformat(),
+             (now + timedelta(seconds=_ttl_seconds())).isoformat()))
+    return draft_id
+
+
+def _unresolved_corrections(fields: list[str], visit) -> list[str]:
+    unresolved = []
+    obs = visit.observations
+    for path in fields:
+        if path == "beneficiary_name":
+            ok = bool(visit.beneficiary_name)
+        elif path == "age":
+            ok = visit.age is not None
+        elif path == "observations.blood_pressure":
+            a, b = obs.get("systolic_bp"), obs.get("diastolic_bp")
+            ok = isinstance(a, int) and isinstance(b, int) and 50 <= a <= 300 and 30 <= b <= 200 and a > b
+        elif path.startswith("observations."):
+            key = path.split(".", 1)[1]
+            value = obs.get(key)
+            bounds = {"weight_kg": (0.5, 300), "temperature_celsius": (25, 45),
+                      "pregnancy_month": (1, 10), "pregnancy_weeks": (1, 45)}
+            ok = isinstance(value, (int, float)) and not isinstance(value, bool)
+            if ok and key in bounds:
+                low, high = bounds[key]
+                ok = low <= value <= high
+        elif path == "services.vaccination":
+            ok = "vaccination" in visit.services or obs.get("vaccination_status") in {"given", "not_given"}
+        elif path == "followups":
+            ok = bool(visit.followups)
+        else:
+            ok = False
+        if not ok:
+            unresolved.append(path)
+    return unresolved
 
 
 def _followup(row: sqlite3.Row) -> dict[str, Any]:
@@ -31,21 +106,49 @@ def list_beneficiaries(name: str | None = None) -> list[dict[str, Any]]:
 
 def create_visit(request: ConfirmedVisitRequest) -> dict[str, Any]:
     if not request.confirmed:
-        raise ValueError("Visit must be confirmed before saving")
+        raise DraftError("unconfirmed_save", "Visit must be confirmed before saving", 400)
     draft = request.visit
-    if draft.unresolved_fields:
+    if not request.draft_id and _drafts_required():
+        raise DraftError("draft_required", "An extraction draft ID is required", 400)
+    if not request.draft_id and draft.unresolved_fields:
         raise ValueError("Resolve and clear unresolved_fields before saving the visit")
-    if draft.beneficiary_id is None and not request.create_beneficiary:
-        raise ValueError("Explicit create_beneficiary confirmation is required for a new beneficiary")
-    if draft.beneficiary_id is None and not draft.beneficiary_name:
-        raise ValueError("Beneficiary name is required when creating a beneficiary")
 
     with get_db() as db:
+        draft_id = str(request.draft_id) if request.draft_id else None
+        if draft_id:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM extraction_drafts WHERE draft_id=?", (draft_id,)).fetchone()
+            if row is None:
+                raise DraftError("unknown_draft", "Extraction draft was not found", 404)
+            now = _utcnow().isoformat()
+            if row["consumed_at"] is not None:
+                raise DraftError("draft_consumed", "Extraction draft was already saved", 409)
+            if row["expires_at"] <= now:
+                raise DraftError("draft_expired", "Extraction draft expired; extract the transcript again", 410)
+            if draft.transcript != row["original_transcript"]:
+                raise DraftError("transcript_mismatch", "Transcript must match the original extraction", 422)
+            if draft.language.value != row["language"] or draft.visit_date.isoformat() != row["visit_date"]:
+                raise DraftError("invalid_correction", "Language and visit date must match the authoritative extraction", 422)
+            blockers = json.loads(row["unresolved_fields"] or "[]")
+            remaining = _unresolved_corrections(blockers, draft)
+            if remaining:
+                raise DraftError("unresolved_clarification", "Required corrections are missing or invalid: " + ", ".join(remaining), 422)
+            # Claim inside this transaction. Any later failure rolls the claim back too.
+            claimed = db.execute("UPDATE extraction_drafts SET consumed_at=? WHERE draft_id=? AND consumed_at IS NULL AND expires_at>?",
+                                 (now, draft_id, now))
+            if claimed.rowcount != 1:
+                raise DraftError("draft_consumed", "Extraction draft was already saved or expired", 409)
+        if draft.beneficiary_id is None and not request.create_beneficiary:
+            raise DraftError("invalid_beneficiary", "Explicit create_beneficiary confirmation is required for a new beneficiary", 400)
+        if draft.beneficiary_id is None and not draft.beneficiary_name:
+            raise DraftError("invalid_beneficiary", "Beneficiary name is required when creating a beneficiary", 400)
         if draft.beneficiary_id is not None:
             beneficiary = db.execute(
                 "SELECT id FROM beneficiaries WHERE id = ?", (draft.beneficiary_id,)
             ).fetchone()
             if beneficiary is None:
+                if draft_id:
+                    raise DraftError("invalid_beneficiary", "Beneficiary selection was not found", 404)
                 raise LookupError("Beneficiary not found")
             beneficiary_id = draft.beneficiary_id
         else:
@@ -64,6 +167,9 @@ def create_visit(request: ConfirmedVisitRequest) -> dict[str, Any]:
              json.dumps(draft.observations), json.dumps(draft.services), draft.notes),
         )
         visit_id = cursor.lastrowid
+        if draft_id:
+            db.execute("UPDATE extraction_drafts SET saved_visit_id=?, original_transcript=NULL, extracted_data=NULL, unresolved_fields=NULL WHERE draft_id=?",
+                       (visit_id, draft_id))
         saved_followups = []
         for item in draft.followups:
             followup_cursor = db.execute(

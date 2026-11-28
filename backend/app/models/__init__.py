@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from enum import Enum
 from typing import Any, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, Field, computed_field, field_validator
 
@@ -112,8 +113,27 @@ class StructuredVisitDraft(BaseModel):
             raise ValueError("transcript must not be blank")
         return value
 
+    @field_validator("observations")
+    @classmethod
+    def validate_observations(cls, value: dict[str, Any]) -> dict[str, Any]:
+        bounds = {"weight_kg": (0.5, 300), "temperature_celsius": (25, 45),
+                  "pregnancy_month": (1, 10), "pregnancy_weeks": (1, 45),
+                  "systolic_bp": (50, 300), "diastolic_bp": (30, 200)}
+        for key, (minimum, maximum) in bounds.items():
+            item = value.get(key)
+            if item is not None and (isinstance(item, bool) or not isinstance(item, (int, float)) or not minimum <= item <= maximum):
+                raise ValueError(f"observations.{key} is outside the accepted range")
+        systolic, diastolic = value.get("systolic_bp"), value.get("diastolic_bp")
+        if systolic is not None and diastolic is not None and systolic <= diastolic:
+            raise ValueError("systolic_bp must exceed diastolic_bp")
+        status = value.get("vaccination_status")
+        if status is not None and status not in {"given", "not_given"}:
+            raise ValueError("vaccination_status must be given or not_given")
+        return value
+
 
 class ExtractionResponse(BaseModel):
+    draft_id: str | None = None
     extracted_data: StructuredVisitDraft
     field_status: dict[str, ExtractionFieldStatus]
     missing_fields: list[str]
@@ -132,6 +152,7 @@ class ConfirmedVisitRequest(BaseModel):
     visit: StructuredVisitDraft
     confirmed: bool
     create_beneficiary: bool = False
+    draft_id: UUID | None = None
 
 
 class Followup(BaseModel):

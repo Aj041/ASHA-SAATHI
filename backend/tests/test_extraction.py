@@ -3,6 +3,7 @@ from datetime import date, datetime
 from pathlib import Path
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 import unicodedata
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -171,7 +172,7 @@ class ExtractionUnitTests(unittest.TestCase):
 class ExtractionApiTests(unittest.TestCase):
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
-        self.env = patch.dict(os.environ, {"DATA_DIR": str(Path(self.temp_dir.name))})
+        self.env = patch.dict(os.environ, {"DATA_DIR": str(Path(self.temp_dir.name)), "REQUIRE_EXTRACTION_DRAFT": "false"})
         self.env.start()
         self.client_context = TestClient(app)
         self.client = self.client_context.__enter__()
@@ -191,21 +192,29 @@ class ExtractionApiTests(unittest.TestCase):
         self.assertEqual(response.json()["field_status"]["beneficiary_name"], "stated")
         self.assertEqual(response.json()["field_status"]["observations.diastolic_bp"], "stated")
         self.assertIn("clarification_questions", response.json())
+        self.assertEqual(len(response.json()["draft_id"]), 36)
+        second = self.client.post("/api/visits/extract", json={
+            "transcript": "Anita, pregnant, BP 120/80", "visit_date": "2026-12-31",
+        }).json()
+        self.assertNotEqual(response.json()["draft_id"], second["draft_id"])
         with get_db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM beneficiaries").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM visits").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM followups").fetchone()[0], 0)
 
     def test_unresolved_extraction_cannot_be_saved_as_confirmed(self):
-        draft = self.client.post("/api/visits/extract", json={
+        extraction = self.client.post("/api/visits/extract", json={
             "transcript": "BP 120/80, actually BP 130/85", "visit_date": "2026-12-31",
-        }).json()["extracted_data"]
+        }).json()
+        draft = extraction["extracted_data"]
         draft["beneficiary_name"] = "Synthetic Person"
+        draft["unresolved_fields"] = []  # Client metadata cannot clear server-tracked blockers.
         response = self.client.post("/api/visits", json={
             "visit": draft, "confirmed": True, "create_beneficiary": True,
+            "draft_id": extraction["draft_id"],
         })
-        self.assertEqual(response.status_code, 400)
-        self.assertIn("unresolved_fields", response.json()["detail"])
+        self.assertEqual(response.status_code, 422)
+        self.assertEqual(response.json()["detail"]["code"], "unresolved_clarification")
         with get_db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM beneficiaries").fetchone()[0], 0)
 
@@ -216,11 +225,74 @@ class ExtractionApiTests(unittest.TestCase):
         draft = extraction["extracted_data"]
         draft["beneficiary_name"] = "Anita Rao"
         draft["unresolved_fields"] = []
+        draft["observations"]["systolic_bp"] = 120
+        draft["observations"]["diastolic_bp"] = 80
         saved = self.client.post("/api/visits", json={
             "visit": draft, "confirmed": True, "create_beneficiary": True,
+            "draft_id": extraction["draft_id"],
         })
         self.assertEqual(saved.status_code, 201, saved.text)
         self.assertEqual(saved.json()["visit"]["observations"]["systolic_bp"], 120)
+        replay = self.client.post("/api/visits", json={
+            "visit": draft, "confirmed": True, "create_beneficiary": True,
+            "draft_id": extraction["draft_id"],
+        })
+        self.assertEqual(replay.status_code, 409)
+        self.assertEqual(replay.json()["detail"]["code"], "draft_consumed")
+        with get_db() as db:
+            row = db.execute("SELECT consumed_at, saved_visit_id, extracted_data FROM extraction_drafts WHERE draft_id=?", (extraction["draft_id"],)).fetchone()
+            self.assertIsNotNone(row["consumed_at"])
+            self.assertIsNotNone(row["saved_visit_id"])
+            self.assertIsNone(row["extracted_data"])
+
+    def test_unknown_expired_and_transcript_mismatch(self):
+        extraction = self.client.post("/api/visits/extract", json={"transcript": "BP 120/80"}).json()
+        payload = {"visit": extraction["extracted_data"], "confirmed": True, "create_beneficiary": True, "draft_id": extraction["draft_id"]}
+        unknown = dict(payload, draft_id="00000000-0000-4000-8000-000000000000")
+        self.assertEqual(self.client.post("/api/visits", json=unknown).json()["detail"]["code"], "unknown_draft")
+        payload["visit"]["transcript"] = "different transcript"
+        self.assertEqual(self.client.post("/api/visits", json=payload).json()["detail"]["code"], "transcript_mismatch")
+        payload["visit"]["transcript"] = "BP 120/80"
+        payload["visit"]["language"] = "hi-IN"
+        self.assertEqual(self.client.post("/api/visits", json=payload).json()["detail"]["code"], "invalid_correction")
+        with get_db() as db:
+            db.execute("UPDATE extraction_drafts SET expires_at=? WHERE draft_id=?", ("2000-01-01T00:00:00+00:00", extraction["draft_id"]))
+        payload["visit"]["language"] = "en-IN"
+        self.assertEqual(self.client.post("/api/visits", json=payload).json()["detail"]["code"], "draft_expired")
+
+    def test_failed_save_does_not_consume_draft(self):
+        extraction = self.client.post("/api/visits/extract", json={"transcript": "Synthetic Anita, age 26"}).json()
+        visit = extraction["extracted_data"]
+        visit["beneficiary_id"] = 999
+        body = {"draft_id": extraction["draft_id"], "visit": visit, "confirmed": True}
+        self.assertEqual(self.client.post("/api/visits", json=body).status_code, 404)
+        with get_db() as db:
+            row = db.execute("SELECT consumed_at FROM extraction_drafts WHERE draft_id=?", (extraction["draft_id"],)).fetchone()
+            self.assertIsNone(row["consumed_at"])
+        visit["beneficiary_id"] = None
+        body["create_beneficiary"] = True
+        retry = self.client.post("/api/visits", json=body)
+        self.assertEqual(retry.status_code, 201, retry.text)
+
+    def test_concurrent_submissions_consume_draft_once(self):
+        extraction = self.client.post("/api/visits/extract", json={"transcript": "Synthetic Anita, age 26"}).json()
+        body = {"draft_id": extraction["draft_id"], "visit": extraction["extracted_data"],
+                "confirmed": True, "create_beneficiary": True}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            responses = list(pool.map(lambda _: self.client.post("/api/visits", json=body), range(2)))
+        self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
+        with get_db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM visits").fetchone()[0], 1)
+
+    def test_strict_mode_requires_draft_id_without_client_override(self):
+        with patch.dict(os.environ, {"REQUIRE_EXTRACTION_DRAFT": "true"}):
+            response = self.client.post("/api/visits", json={
+                "visit": {"beneficiary_name": "Synthetic Anita", "visit_date": "2026-11-28",
+                          "transcript": "Synthetic note"}, "confirmed": True, "create_beneficiary": True,
+                "require_draft": False,
+            })
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json()["detail"]["code"], "draft_required")
 
     def test_extraction_validation_error(self):
         response = self.client.post("/api/visits/extract", json={"transcript": " "})
