@@ -6,6 +6,7 @@ import { useLanguage } from '../hooks/useLanguage';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { READ_BACK_FIELDS, generateReadBackText } from '../config/readBack';
 import ClarificationPanel, { clearFieldBlocker } from '../features/clarification';
+import { searchBeneficiariesWithFallback } from '../config/nameMatching';
 
 /**
  * Confirm Visit Screen (Route: /confirm)
@@ -233,10 +234,11 @@ export default function ConfirmScreen() {
     setEditInputValue('');
   };
 
-  // 6. Beneficiary Matching & Selection State (Prompt 2.4)
+  // 6. Beneficiary Matching & Selection State (Prompt 2.4, Prompt 2.9)
   const [matchingBeneficiaries, setMatchingBeneficiaries] = useState([]);
   const [beneficiarySearchLoading, setBeneficiarySearchLoading] = useState(false);
   const [beneficiarySearchError, setBeneficiarySearchError] = useState(null);
+  const [searchNote, setSearchNote] = useState(null);
   const [hasSearchedBeneficiary, setHasSearchedBeneficiary] = useState(false);
   const [selectedBeneficiaryId, setSelectedBeneficiaryId] = useState(null);
   const [isExplicitNewBeneficiary, setIsExplicitNewBeneficiary] = useState(false);
@@ -252,12 +254,13 @@ export default function ConfirmScreen() {
     return matchingBeneficiaries.find((b) => b.id === selectedBeneficiaryId) || null;
   }, [selectedBeneficiaryId, matchingBeneficiaries]);
 
-  // Beneficiary Search Operation (GET /api/beneficiaries with name and q)
+  // Beneficiary Search Operation (Prompt 2.9: resilient search with postposition stripping and first-name fallback)
   const lookupBeneficiaries = useCallback(async (name) => {
     if (!name || typeof name !== 'string' || !name.trim()) {
       setMatchingBeneficiaries([]);
       setHasSearchedBeneficiary(false);
       setBeneficiarySearchError(null);
+      setSearchNote(null);
       setSelectedBeneficiaryId(null);
       setIsExplicitNewBeneficiary(false);
       setIsBeneficiaryConfirmed(false);
@@ -266,11 +269,12 @@ export default function ConfirmScreen() {
 
     setBeneficiarySearchLoading(true);
     setBeneficiarySearchError(null);
+    setSearchNote(null);
 
     try {
-      const results = await getBeneficiaries(name.trim());
-      const matches = Array.isArray(results) ? results : [];
+      const { matches, note } = await searchBeneficiariesWithFallback(name.trim(), getBeneficiaries);
       setMatchingBeneficiaries(matches);
+      setSearchNote(note);
       setHasSearchedBeneficiary(true);
 
       if (matches.length === 0) {
@@ -770,6 +774,12 @@ export default function ConfirmScreen() {
                   Worker Selection Required
                 </span>
               </div>
+              {searchNote && (
+                <div className="text-[11px] bg-blue-100/80 border border-blue-300 text-blue-900 px-2.5 py-1.5 rounded-lg flex items-center gap-1.5 font-semibold">
+                  <span>🔍</span>
+                  <span>{searchNote}</span>
+                </div>
+              )}
               <p className="text-[11px] text-indigo-900 leading-relaxed">
                 Found {matchingBeneficiaries.length} matching profile(s). Select an existing person or explicitly choose "Create as New Beneficiary Profile". Records are never merged automatically.
               </p>
