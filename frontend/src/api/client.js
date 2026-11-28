@@ -437,14 +437,23 @@ export async function getBeneficiaries(query = '') {
 export async function getBeneficiaryHistory(beneficiaryId) {
   if (USE_MOCKS) {
     await new Promise((resolve) => setTimeout(resolve, 250));
-    const record = MOCK_BENEFICIARY_HISTORY[beneficiaryId] || {
-      beneficiary: MOCK_BENEFICIARIES.find((b) => String(b.id) === String(beneficiaryId)) || {
-        id: beneficiaryId,
-        name: 'Beneficiary',
-        village_or_ward: 'Rampur Village',
-      },
-      visits: mockVisits.filter((v) => String(v.beneficiary_id) === String(beneficiaryId)),
-    };
+    const targetId = Number(beneficiaryId) || beneficiaryId;
+    const record =
+      MOCK_BENEFICIARY_HISTORY[targetId] ||
+      MOCK_BENEFICIARY_HISTORY[beneficiaryId] || {
+        beneficiary: MOCK_BENEFICIARIES.find(
+          (b) => b.id === targetId || String(b.id) === String(beneficiaryId)
+        ) || {
+          id: targetId,
+          name: 'Beneficiary',
+          village_or_ward: 'Rampur Village',
+        },
+        visits: mockVisits.filter(
+          (v) =>
+            v.beneficiary_id === targetId ||
+            String(v.beneficiary_id) === String(beneficiaryId)
+        ),
+      };
     return record;
   }
 
@@ -497,7 +506,10 @@ export async function getFollowups(filterOrOptions = 'pending') {
 export async function updateFollowup(followupId, updateData) {
   if (USE_MOCKS) {
     await new Promise((resolve) => setTimeout(resolve, 200));
-    const index = mockFollowups.findIndex((f) => f.id === followupId);
+    const targetId = Number(followupId) || followupId;
+    const index = mockFollowups.findIndex(
+      (f) => f.id === targetId || String(f.id) === String(followupId)
+    );
     if (index !== -1) {
       mockFollowups[index] = { ...mockFollowups[index], ...updateData };
       return mockFollowups[index];

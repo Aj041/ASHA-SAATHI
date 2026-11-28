@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { getFollowups, getBeneficiaries, getBriefing } from '../api/client';
+import { getFollowups, getBeneficiaries, getBriefing, updateFollowup } from '../api/client';
 import { useLanguage } from '../hooks/useLanguage';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import LanguageSelector from '../components/LanguageSelector';
 
 /**
- * Dashboard Screen (FR-01, FR-12, Prompts 1.3 & 1.4)
+ * Dashboard Screen (FR-01, FR-12, Prompts 1.3 & 1.4, Prompt 2.6)
  * Prominent "Record visit" button, today's follow-ups, recent beneficiaries,
  * and spoken briefing via backend GET /api/briefing & browser SpeechSynthesis.
+ * Prompt 2.6: "Mark completed" button calls PATCH /api/followups/{id}, UI updates only after success.
  */
 export default function DashboardScreen() {
   const { selectedLanguage, t } = useLanguage();
@@ -21,6 +22,8 @@ export default function DashboardScreen() {
   const [followups, setFollowups] = useState([]);
   const [loadingFollowups, setLoadingFollowups] = useState(true);
   const [followupsError, setFollowupsError] = useState(null);
+  const [completingFollowupId, setCompletingFollowupId] = useState(null);
+  const [followupActionError, setFollowupActionError] = useState(null);
 
   // Beneficiaries state
   const [beneficiaries, setBeneficiaries] = useState([]);
@@ -46,6 +49,25 @@ export default function DashboardScreen() {
       setLoadingFollowups(false);
     }
   }, [t]);
+
+  // Handle Mark Completed Action (Prompt 2.6)
+  const handleMarkCompleted = async (followupId) => {
+    setCompletingFollowupId(followupId);
+    setFollowupActionError(null);
+    try {
+      // Calls PATCH /api/followups/{id}. UI updates ONLY after the call succeeds (no optimistic update).
+      const updated = await updateFollowup(followupId, { status: 'completed' });
+      setFollowups((prev) =>
+        prev.map((f) =>
+          String(f.id) === String(followupId) ? { ...f, status: updated.status || 'completed' } : f
+        )
+      );
+    } catch (err) {
+      setFollowupActionError(err.message || 'Failed to update follow-up status.');
+    } finally {
+      setCompletingFollowupId(null);
+    }
+  };
 
   // Fetch recent beneficiaries
   const loadBeneficiaries = useCallback(async () => {
@@ -222,6 +244,20 @@ export default function DashboardScreen() {
           </div>
         )}
 
+        {/* Action Error Notification */}
+        {followupActionError && (
+          <div className="p-2.5 bg-red-50 border border-red-300 rounded-xl text-xs text-red-900 flex items-center justify-between gap-2 shadow-xs">
+            <span>⚠️ {followupActionError}</span>
+            <button
+              type="button"
+              onClick={() => setFollowupActionError(null)}
+              className="text-red-700 font-bold hover:underline"
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {!loadingFollowups && !followupsError && followups.length === 0 && (
           <div className="py-4 text-center text-slate-500 text-xs bg-slate-50 rounded-xl p-3">
             {t('empty_followups')}
@@ -240,25 +276,56 @@ export default function DashboardScreen() {
                     <p className="text-xs font-bold text-slate-800 truncate">
                       {task.beneficiary_name}
                     </p>
-                    <span className="text-[10px] bg-amber-100 text-amber-800 px-1.5 py-0.2 rounded font-semibold flex-shrink-0">
-                      {task.status === 'pending' ? t('status_pending') : t('status_completed')}
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider flex-shrink-0 ${
+                        task.status === 'completed'
+                          ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                          : 'bg-amber-100 text-amber-900 border border-amber-300'
+                      }`}
+                    >
+                      {task.status === 'completed' ? 'Completed ✅' : 'Pending ⏳'}
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-600 mt-0.5 line-clamp-1">
                     {task.reason}
                   </p>
                   <p className="text-[10px] text-slate-400 mt-0.5">
-                    {t('due_today')}: {task.due_date}
+                    {t('due_today')}: <strong>{task.due_date}</strong>
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => navigate(`/beneficiary/${task.beneficiary_id}`)}
-                  className="text-xs font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 px-3 py-1.5 rounded-lg flex-shrink-0 min-h-[36px]"
-                >
-                  {t('view')}
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {task.status !== 'completed' ? (
+                    <button
+                      type="button"
+                      onClick={() => handleMarkCompleted(task.id)}
+                      disabled={completingFollowupId === task.id}
+                      className="text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-2.5 py-1.5 rounded-lg min-h-[36px] transition-colors shadow-xs flex items-center gap-1"
+                      title="Mark this follow-up completed"
+                    >
+                      {completingFollowupId === task.id ? (
+                        <>
+                          <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <span>✓ Complete</span>
+                      )}
+                    </button>
+                  ) : (
+                    <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-lg">
+                      Done
+                    </span>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/beneficiary/${task.beneficiary_id}`)}
+                    className="text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 px-2.5 py-1.5 rounded-lg min-h-[36px] transition-colors"
+                  >
+                    {t('view')}
+                  </button>
+                </div>
               </li>
             ))}
           </ul>
