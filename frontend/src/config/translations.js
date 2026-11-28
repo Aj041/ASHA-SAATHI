@@ -82,7 +82,7 @@ export const TRANSLATIONS = {
     editable_transcript_label: 'Recognized Transcript (Editable):',
     transcript_placeholder: 'Spoken words will appear here in real-time, or you can type directly...',
     btn_speak_transcript: '🔊 Speak Transcript Aloud',
-    browser_diagnostics: 'Device & Browser Diagnostics',
+    browser_diagnostics: 'Device & Browser Technical Status',
     recognition_supported: 'Speech Recognition API:',
     synthesis_supported: 'Speech Synthesis (TTS) API:',
     yes: 'Supported ✅',

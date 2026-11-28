@@ -219,7 +219,7 @@ export default function DashboardScreen() {
             <button
               type="button"
               onClick={handleResumeDraft}
-              className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 px-3 rounded-xl transition-colors shadow-xs flex items-center justify-center gap-1.5 min-h-[42px]"
+              className="flex-1 bg-emerald-700 hover:bg-emerald-800 text-white font-bold py-2.5 px-3 rounded-xl transition-colors shadow-xs flex items-center justify-center gap-1.5 min-h-[44px] focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-1"
             >
               <span>Resume Draft</span>
               <span>➡️</span>
@@ -227,7 +227,8 @@ export default function DashboardScreen() {
             <button
               type="button"
               onClick={handleDiscardDraft}
-              className="bg-white hover:bg-red-50 text-red-700 border border-red-300 font-bold py-2.5 px-3 rounded-xl transition-colors min-h-[42px] flex items-center justify-center gap-1 text-xs"
+              aria-label="Permanently discard in-progress visit draft"
+              className="bg-white hover:bg-red-50 text-red-700 border border-red-300 font-bold py-2.5 px-3 rounded-xl transition-colors min-h-[44px] flex items-center justify-center gap-1 text-xs focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-1"
               title="Permanently discard this draft"
             >
               <span>🗑️</span>
@@ -284,7 +285,8 @@ export default function DashboardScreen() {
             type="button"
             onClick={handleReadAloud}
             disabled={loadingBriefing}
-            className={`flex-1 flex items-center justify-center space-x-1.5 font-semibold py-2 px-3 rounded-xl text-xs transition-colors min-h-[42px] disabled:opacity-50 ${
+            aria-label={isSpeaking ? t('btn_stop_audio') : t('btn_read_aloud')}
+            className={`flex-1 flex items-center justify-center space-x-1.5 font-semibold py-2 px-3 rounded-xl text-xs transition-colors min-h-[44px] focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-1 disabled:opacity-50 ${
               isSpeaking
                 ? 'bg-amber-100 text-amber-900 border border-amber-300 animate-pulse'
                 : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200'
@@ -311,7 +313,8 @@ export default function DashboardScreen() {
             <button
               type="button"
               onClick={cancelSpeech}
-              className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 font-bold px-3 py-2 rounded-xl text-xs flex items-center space-x-1 min-h-[42px]"
+              aria-label="Stop reading aloud"
+              className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-300 font-bold px-3 py-2 rounded-xl text-xs flex items-center space-x-1 min-h-[44px] focus:outline-none focus:ring-2 focus:ring-red-600"
               title="Stop speaking"
             >
               <span>⏹️ Stop</span>
@@ -321,7 +324,10 @@ export default function DashboardScreen() {
 
         {/* Daily Spoken Briefing Card (Always show text on screen per Prompt 2.7) */}
         {briefingText && (
-          <div className="bg-emerald-50/70 border border-emerald-300 rounded-2xl p-3.5 space-y-2.5 shadow-xs">
+          <div
+            aria-live="polite"
+            className="bg-emerald-50/70 border border-emerald-300 rounded-2xl p-3.5 space-y-2.5 shadow-xs"
+          >
             <div className="flex items-center justify-between">
               <div className="flex items-center space-x-2">
                 <span className="text-base">📢</span>
@@ -339,7 +345,8 @@ export default function DashboardScreen() {
                   <button
                     type="button"
                     onClick={cancelSpeech}
-                    className="text-xs bg-amber-200 hover:bg-amber-300 text-amber-900 font-bold px-2.5 py-1 rounded-lg flex items-center space-x-1 min-h-[30px]"
+                    aria-label="Stop speaking briefing"
+                    className="text-xs bg-amber-200 hover:bg-amber-300 text-amber-900 font-bold px-3 py-2 rounded-lg flex items-center space-x-1 min-h-[44px] focus:outline-none focus:ring-2 focus:ring-amber-500"
                   >
                     <span>⏹️</span>
                     <span>Stop</span>
@@ -349,7 +356,8 @@ export default function DashboardScreen() {
                     type="button"
                     onClick={() => speak(briefingText, selectedLanguage.synthesisCode || 'en-IN')}
                     disabled={!isTtsSupported}
-                    className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-2.5 py-1 rounded-lg flex items-center space-x-1 min-h-[30px] disabled:opacity-50"
+                    aria-label="Replay briefing aloud"
+                    className="text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-2 rounded-lg flex items-center space-x-1 min-h-[44px] disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                   >
                     <span>🔊</span>
                     <span>Replay</span>
@@ -361,7 +369,8 @@ export default function DashboardScreen() {
                     cancelSpeech();
                     setBriefingText('');
                   }}
-                  className="text-slate-400 hover:text-slate-600 text-sm font-bold px-1.5 py-0.5"
+                  aria-label="Close daily briefing"
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-200/60 font-bold text-base focus:outline-none focus:ring-2 focus:ring-emerald-600 transition-colors"
                   title="Close briefing"
                 >
                   ✕
@@ -384,21 +393,22 @@ export default function DashboardScreen() {
 
         {/* Briefing Error Banner with Retry (Prompt 2.7) */}
         {briefingError && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-xl space-y-2 text-xs">
+          <div role="alert" aria-live="assertive" className="p-3 bg-red-50 border border-red-200 rounded-xl space-y-2 text-xs">
             <p className="font-bold text-red-800">⚠️ Briefing Error</p>
             <p className="text-red-700 text-[11px]">{briefingError}</p>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={handleReadAloud}
-                className="bg-red-600 text-white font-semibold px-3 py-1.5 rounded-lg text-xs hover:bg-red-700 min-h-[36px]"
+                className="bg-red-600 text-white font-semibold px-3.5 py-2 rounded-lg text-xs hover:bg-red-700 min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-red-600"
               >
                 {t('btn_retry')}
               </button>
               <button
                 type="button"
                 onClick={() => setBriefingError(null)}
-                className="bg-white text-slate-700 border border-slate-300 font-semibold px-3 py-1.5 rounded-lg text-xs hover:bg-slate-50 min-h-[36px]"
+                aria-label="Dismiss briefing error"
+                className="bg-white text-slate-700 border border-slate-300 font-semibold px-3.5 py-2 rounded-lg text-xs hover:bg-slate-50 min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-slate-400"
               >
                 Dismiss
               </button>
@@ -415,13 +425,13 @@ export default function DashboardScreen() {
         )}
 
         {followupsError && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-xl space-y-2 text-xs">
+          <div role="alert" aria-live="assertive" className="p-3 bg-red-50 border border-red-200 rounded-xl space-y-2 text-xs">
             <p className="font-bold text-red-800">⚠️ {t('error_load_title')}</p>
             <p className="text-red-700 text-[11px]">{followupsError}</p>
             <button
               type="button"
               onClick={loadFollowups}
-              className="bg-red-600 text-white font-semibold px-3 py-1.5 rounded-lg text-xs hover:bg-red-700 min-h-[36px]"
+              className="bg-red-600 text-white font-semibold px-4 py-2 rounded-lg text-xs hover:bg-red-700 min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-red-600"
             >
               {t('btn_retry')}
             </button>
@@ -430,12 +440,13 @@ export default function DashboardScreen() {
 
         {/* Action Error Notification */}
         {followupActionError && (
-          <div className="p-2.5 bg-red-50 border border-red-300 rounded-xl text-xs text-red-900 flex items-center justify-between gap-2 shadow-xs">
+          <div role="alert" aria-live="assertive" className="p-2.5 bg-red-50 border border-red-300 rounded-xl text-xs text-red-900 flex items-center justify-between gap-2 shadow-xs">
             <span>⚠️ {followupActionError}</span>
             <button
               type="button"
               onClick={() => setFollowupActionError(null)}
-              className="text-red-700 font-bold hover:underline"
+              aria-label="Dismiss follow-up error"
+              className="text-red-700 font-bold hover:underline min-h-[44px] px-2 flex items-center justify-center"
             >
               Dismiss
             </button>
@@ -484,12 +495,13 @@ export default function DashboardScreen() {
                       type="button"
                       onClick={() => handleMarkCompleted(task.id)}
                       disabled={completingFollowupId === task.id}
-                      className="text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-2.5 py-1.5 rounded-lg min-h-[36px] transition-colors shadow-xs flex items-center gap-1"
+                      aria-label={`Mark follow-up for ${task.beneficiary_name} completed`}
+                      className="text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-3 py-2 rounded-lg min-h-[44px] transition-colors shadow-xs flex items-center gap-1 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       title="Mark this follow-up completed"
                     >
                       {completingFollowupId === task.id ? (
                         <>
-                          <span className="w-3 h-3 border-2 border-white border-t-transparent rounded-full animate-spin" />
+                          <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                           <span>Saving...</span>
                         </>
                       ) : (
@@ -497,7 +509,7 @@ export default function DashboardScreen() {
                       )}
                     </button>
                   ) : (
-                    <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-lg">
+                    <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1.5 rounded-lg min-h-[44px] flex items-center">
                       Done
                     </span>
                   )}
@@ -505,7 +517,8 @@ export default function DashboardScreen() {
                   <button
                     type="button"
                     onClick={() => navigate(`/beneficiary/${task.beneficiary_id}`)}
-                    className="text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 px-2.5 py-1.5 rounded-lg min-h-[36px] transition-colors"
+                    aria-label={`View beneficiary history for ${task.beneficiary_name}`}
+                    className="text-xs font-semibold text-slate-700 bg-white hover:bg-slate-100 border border-slate-300 px-3 py-2 rounded-lg min-h-[44px] flex items-center transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400"
                   >
                     {t('view')}
                   </button>
@@ -543,13 +556,13 @@ export default function DashboardScreen() {
         )}
 
         {beneficiariesError && (
-          <div className="p-3 bg-red-50 border border-red-200 rounded-xl space-y-2 text-xs">
+          <div role="alert" aria-live="assertive" className="p-3 bg-red-50 border border-red-200 rounded-xl space-y-2 text-xs">
             <p className="font-bold text-red-800">⚠️ {t('error_load_title')}</p>
             <p className="text-red-700 text-[11px]">{beneficiariesError}</p>
             <button
               type="button"
               onClick={loadBeneficiaries}
-              className="bg-red-600 text-white font-semibold px-3 py-1.5 rounded-lg text-xs hover:bg-red-700 min-h-[36px]"
+              className="bg-red-600 text-white font-semibold px-4 py-2 rounded-lg text-xs hover:bg-red-700 min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-red-600"
             >
               {t('btn_retry')}
             </button>
@@ -567,8 +580,17 @@ export default function DashboardScreen() {
             {beneficiaries.map((b) => (
               <li
                 key={b.id}
+                role="button"
+                tabIndex={0}
                 onClick={() => navigate(`/beneficiary/${b.id}`)}
-                className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between cursor-pointer hover:bg-emerald-50/50 hover:border-emerald-200 transition-colors"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    navigate(`/beneficiary/${b.id}`);
+                  }
+                }}
+                aria-label={`Open profile for ${b.name}, ID ${b.id}`}
+                className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex items-center justify-between cursor-pointer hover:bg-emerald-50/50 hover:border-emerald-200 min-h-[48px] transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
                 <div className="min-w-0">
                   <div className="flex items-center space-x-2">

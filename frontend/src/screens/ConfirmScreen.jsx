@@ -57,6 +57,7 @@ export default function ConfirmScreen() {
   const [extractionError, setExtractionError] = useState(null);
   const [draftId, setDraftId] = useState(null);
   const [isDemoMode, setIsDemoMode] = useState(true);
+  const [extractionMode, setExtractionMode] = useState('demo');
   const [needsClarification, setNeedsClarification] = useState(false);
   const [clarificationQuestions, setClarificationQuestions] = useState([]);
   const [unresolvedFields, setUnresolvedFields] = useState([]);
@@ -83,7 +84,9 @@ export default function ConfirmScreen() {
       const response = await extractVisit(originalTranscript, languageCode);
       if (response) {
         setDraftId(response.draft_id || null);
-        setIsDemoMode(response.is_demo_mode !== undefined ? response.is_demo_mode : response.mode === 'demo');
+        const demoStatus = response.is_demo_mode !== undefined ? response.is_demo_mode : response.mode === 'demo';
+        setIsDemoMode(demoStatus);
+        setExtractionMode(response.mode || (demoStatus ? 'demo' : 'ai'));
         setNeedsClarification(Boolean(response.needs_clarification));
         setClarificationQuestions(response.clarification_questions || []);
         setUnresolvedFields(response.unresolved_fields || []);
@@ -134,6 +137,7 @@ export default function ConfirmScreen() {
   const handleUseSampleFlow = () => {
     setExtractionError(null);
     setIsDemoMode(true);
+    setExtractionMode('demo');
     setDraftId(PROPOSED_EXTRACT_RESPONSE.draft_id);
     setExtractedData(PROPOSED_EXTRACT_RESPONSE.fields);
     setEditedValues({});
@@ -501,14 +505,27 @@ export default function ConfirmScreen() {
 
   return (
     <div className="space-y-4 pb-8">
+      {/* Screen reader live region for background saving & confirmation announcements */}
+      <div className="sr-only" aria-live="polite">
+        {dataState === 'saving'
+          ? 'Saving confirmed visit record to database...'
+          : dataState === 'confirmed'
+          ? 'Visit record successfully confirmed and saved.'
+          : ''}
+      </div>
+
       {/* 1. Screen Header & Demo Mode Label */}
       <div className="flex items-center justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-bold text-slate-900">{t('confirm_title')}</h2>
-            {isDemoMode && (
+            {extractionMode === 'ai' || (!isDemoMode && extractionMode !== 'demo') ? (
+              <span className="text-[10px] bg-purple-100 text-purple-900 border border-purple-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
+                🤖 Groq AI Assisted (Third-Party LLM • Fictional Data Only)
+              </span>
+            ) : (
               <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
-                DEMO MODE
+                ⚙️ Keyless Deterministic Mode (Fictional Data Only)
               </span>
             )}
           </div>
@@ -550,7 +567,7 @@ export default function ConfirmScreen() {
             <div>
               <h3 className="text-base font-bold text-emerald-950">Visit Record Confirmed &amp; Saved!</h3>
               <p className="text-xs text-emerald-800">
-                Official health record committed to SQLite database with verified values.
+                Health record committed to local database with worker-verified values.
               </p>
             </div>
           </div>
@@ -695,7 +712,7 @@ export default function ConfirmScreen() {
 
           {/* 7a. Missing Name Handling */}
           {isNameMissing && (
-            <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3 text-xs space-y-2">
+            <div className="bg-amber-50 border-2 border-amber-300 rounded-xl p-3.5 text-xs space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-amber-950 flex items-center gap-1.5">
                   <span>⚠️</span> Beneficiary Name Missing
@@ -707,13 +724,17 @@ export default function ConfirmScreen() {
               <p className="text-[11px] text-amber-900 leading-relaxed">
                 Beneficiary name was not mentioned in the audio transcript. Please type a name to search existing database records or create a new profile:
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-col sm:flex-row gap-2">
+                <label htmlFor="missing-name-input" className="sr-only">
+                  Beneficiary Name
+                </label>
                 <input
+                  id="missing-name-input"
                   type="text"
                   value={missingNameInput}
                   onChange={(e) => setMissingNameInput(e.target.value)}
                   placeholder="Type beneficiary name (e.g. Sunita Devi)..."
-                  className="flex-1 p-2 text-xs border border-amber-400 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-amber-500 font-sans"
+                  className="flex-1 p-2.5 min-h-[44px] text-xs border border-amber-400 rounded-xl bg-white text-slate-800 focus:ring-2 focus:ring-amber-500 font-sans"
                 />
                 <button
                   type="button"
@@ -724,9 +745,9 @@ export default function ConfirmScreen() {
                     }
                   }}
                   disabled={!missingNameInput.trim()}
-                  className="px-3.5 py-1.5 bg-amber-800 hover:bg-amber-900 disabled:opacity-50 text-white font-bold rounded-lg text-xs transition-colors shadow-xs"
+                  className="px-4 py-2 min-h-[44px] bg-amber-800 hover:bg-amber-900 disabled:opacity-50 text-white font-bold rounded-xl text-xs transition-colors shadow-xs flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-amber-600"
                 >
-                  Set Name & Search
+                  Set Name &amp; Search
                 </button>
               </div>
             </div>
@@ -736,13 +757,13 @@ export default function ConfirmScreen() {
           {beneficiarySearchLoading && (
             <div className="p-3 bg-indigo-50/60 rounded-xl flex items-center gap-2.5 text-indigo-900 text-xs">
               <div className="w-4 h-4 border-2 border-indigo-600 border-t-transparent rounded-full animate-spin" />
-              <span>Searching database for matching beneficiaries with name "<strong>{currentBeneficiaryName}</strong>"...</span>
+              <span>Searching database for matching beneficiaries with name &ldquo;<strong>{currentBeneficiaryName}</strong>&rdquo;...</span>
             </div>
           )}
 
           {/* 7c. Beneficiary Search Failure & Retry State */}
           {beneficiarySearchError && (
-            <div className="bg-red-50 border-2 border-red-300 rounded-xl p-3.5 text-xs text-red-900 space-y-2 shadow-xs">
+            <div role="alert" aria-live="assertive" className="bg-red-50 border-2 border-red-300 rounded-xl p-3.5 text-xs text-red-900 space-y-2 shadow-xs">
               <div className="flex items-center justify-between">
                 <span className="font-bold flex items-center gap-1.5">
                   <span>❌</span> Beneficiary Lookup Failed
@@ -755,7 +776,7 @@ export default function ConfirmScreen() {
               <button
                 type="button"
                 onClick={() => lookupBeneficiaries(currentBeneficiaryName)}
-                className="px-3.5 py-1.5 bg-red-700 hover:bg-red-800 text-white font-bold rounded-lg text-xs transition-colors shadow-xs"
+                className="px-4 py-2 min-h-[44px] bg-red-700 hover:bg-red-800 text-white font-bold rounded-xl text-xs transition-colors shadow-xs flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-red-600"
               >
                 🔄 Retry Beneficiary Search
               </button>
@@ -780,20 +801,20 @@ export default function ConfirmScreen() {
                 </div>
               )}
               <p className="text-[11px] text-indigo-900 leading-relaxed">
-                Found {matchingBeneficiaries.length} matching profile(s). Select an existing person or explicitly choose "Create as New Beneficiary Profile". Records are never merged automatically.
+                Found {matchingBeneficiaries.length} matching profile(s). Select an existing person or explicitly choose &ldquo;Create as New Beneficiary Profile&rdquo;. Records are never merged automatically.
               </p>
 
               <div className="space-y-2 pt-1">
                 {matchingBeneficiaries.map((b) => (
                   <label
                     key={b.id}
-                    className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                    className={`flex items-center justify-between p-3 rounded-xl border text-xs cursor-pointer min-h-[48px] transition-all focus-within:ring-2 focus-within:ring-indigo-500 ${
                       selectedBeneficiaryId === b.id
                         ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm'
                         : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100/70'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex items-center gap-3">
                       <input
                         type="radio"
                         name="beneficiary_selection"
@@ -803,7 +824,7 @@ export default function ConfirmScreen() {
                           setIsExplicitNewBeneficiary(false);
                           setIsBeneficiaryConfirmed(false);
                         }}
-                        className="accent-indigo-600 w-4 h-4"
+                        className="accent-indigo-600 w-5 h-5 cursor-pointer"
                       />
                       <div>
                         <p className="font-bold text-xs">{b.name} <span className={selectedBeneficiaryId === b.id ? 'text-indigo-200' : 'text-slate-500'}>(#{b.id})</span></p>
@@ -812,7 +833,7 @@ export default function ConfirmScreen() {
                         </p>
                       </div>
                     </div>
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
+                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider shrink-0 ${
                       selectedBeneficiaryId === b.id ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
                     }`}>
                       Use Existing
@@ -822,13 +843,13 @@ export default function ConfirmScreen() {
 
                 {/* Explicit Option: Create New Beneficiary */}
                 <label
-                  className={`flex items-center justify-between p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                  className={`flex items-center justify-between p-3 rounded-xl border text-xs cursor-pointer min-h-[48px] transition-all focus-within:ring-2 focus-within:ring-indigo-500 ${
                     isExplicitNewBeneficiary
                       ? 'bg-indigo-700 text-white border-indigo-700 shadow-sm'
                       : 'bg-white text-slate-800 border-indigo-200 hover:bg-indigo-100/70'
                   }`}
                 >
-                  <div className="flex items-center gap-2.5">
+                  <div className="flex items-center gap-3">
                     <input
                       type="radio"
                       name="beneficiary_selection"
@@ -838,16 +859,16 @@ export default function ConfirmScreen() {
                         setSelectedBeneficiaryId(null);
                         setIsBeneficiaryConfirmed(false);
                       }}
-                      className="accent-indigo-600 w-4 h-4"
+                      className="accent-indigo-600 w-5 h-5 cursor-pointer"
                     />
                     <div>
                       <p className="font-bold text-xs">➕ Create as New Beneficiary Profile</p>
                       <p className={`text-[10px] mt-0.5 ${isExplicitNewBeneficiary ? 'text-indigo-100' : 'text-slate-500'}`}>
-                        Do not link to any existing record; register a fresh profile for "{currentBeneficiaryName}"
+                        Do not link to any existing record; register a fresh profile for &ldquo;{currentBeneficiaryName}&rdquo;
                       </p>
                     </div>
                   </div>
-                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider ${
+                  <span className={`text-[10px] font-bold px-2 py-0.5 rounded uppercase tracking-wider shrink-0 ${
                     isExplicitNewBeneficiary ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-700'
                   }`}>
                     New Record
@@ -869,14 +890,14 @@ export default function ConfirmScreen() {
                 </span>
               </div>
               <p className="text-[11px] text-emerald-900">
-                No existing database records match "<strong>{currentBeneficiaryName}</strong>". This visit will register a new beneficiary upon saving.
+                No existing database records match &ldquo;<strong>{currentBeneficiaryName}</strong>&rdquo;. This visit will register a new beneficiary upon saving.
               </p>
             </div>
           )}
 
           {/* 7f. Read-Back & Worker Confirmation (Visible + TTS Audio) */}
           {!isNameMissing && !beneficiarySearchLoading && (selectedBeneficiaryId || isExplicitNewBeneficiary || matchingBeneficiaries.length === 0) && (
-            <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3 text-xs space-y-2.5">
+            <div className="bg-indigo-50/60 border border-indigo-200 rounded-xl p-3.5 text-xs space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="font-bold text-indigo-950 text-[11px] uppercase tracking-wider">
                   Beneficiary Identity Confirmation
@@ -884,7 +905,8 @@ export default function ConfirmScreen() {
                 <button
                   type="button"
                   onClick={handleReadBeneficiaryName}
-                  className="flex items-center gap-1 text-[11px] bg-indigo-700 hover:bg-indigo-800 text-white font-bold px-2.5 py-1 rounded-lg transition-colors shadow-xs"
+                  aria-label="Read beneficiary identity details aloud"
+                  className="flex items-center gap-1 text-[11px] bg-indigo-700 hover:bg-indigo-800 text-white font-bold px-3 py-2 rounded-xl transition-colors shadow-xs min-h-[44px] focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 >
                   <span>{isSpeaking ? '⏹️ Stop' : '🔊 Read Name Aloud'}</span>
                 </button>
@@ -903,12 +925,12 @@ export default function ConfirmScreen() {
                 </p>
               </div>
 
-              <label className="flex items-start gap-2 cursor-pointer pt-0.5">
+              <label className="flex items-start gap-2.5 cursor-pointer pt-1 min-h-[44px] p-2 rounded-lg hover:bg-indigo-100/50 transition-colors">
                 <input
                   type="checkbox"
                   checked={isBeneficiaryConfirmed}
                   onChange={(e) => setIsBeneficiaryConfirmed(e.target.checked)}
-                  className="w-4 h-4 text-indigo-600 rounded border-indigo-300 focus:ring-indigo-500 mt-0.5 cursor-pointer"
+                  className="w-5 h-5 text-indigo-600 rounded border-indigo-300 focus:ring-indigo-500 mt-0.5 cursor-pointer"
                 />
                 <span className="text-[11px] font-semibold text-indigo-950 leading-relaxed select-none">
                   Worker Confirmation: I confirm that this visit record belongs to {selectedBeneficiary ? `${selectedBeneficiary.name} (#${selectedBeneficiary.id})` : `${currentBeneficiaryName} (New Profile)`}.
@@ -1044,7 +1066,7 @@ export default function ConfirmScreen() {
           )}
 
           {/* 9. Spoken Read-Back Section (Regenerates after each edit) */}
-          <div className="mt-4 pt-3 border-t border-slate-100 bg-emerald-50/60 rounded-xl p-3 space-y-2">
+          <div className="mt-4 pt-3 border-t border-slate-100 bg-emerald-50/60 rounded-xl p-3.5 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
                 <span>🔊</span> Spoken Confirmation Read-Back:
@@ -1052,7 +1074,8 @@ export default function ConfirmScreen() {
               <button
                 type="button"
                 onClick={handleToggleReadAloud}
-                className={`text-xs px-3 py-1 rounded-lg font-semibold shadow-sm transition-colors ${
+                aria-label={isSpeaking ? 'Stop speaking read-back text' : 'Read confirmation summary aloud'}
+                className={`text-xs px-3.5 py-2 rounded-xl font-semibold shadow-sm transition-colors min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
                   isSpeaking
                     ? 'bg-red-600 text-white animate-pulse'
                     : 'bg-emerald-700 text-white hover:bg-emerald-800'
@@ -1061,8 +1084,8 @@ export default function ConfirmScreen() {
                 {isSpeaking ? '⏹️ Stop Speaking' : '🔊 Read Aloud'}
               </button>
             </div>
-            <p className="text-[11px] text-slate-700 italic bg-white p-2.5 rounded-lg border border-emerald-200 leading-relaxed font-sans">
-              "{currentReadBackText}"
+            <p className="text-[11px] text-slate-700 italic bg-white p-3 rounded-xl border border-emerald-200 leading-relaxed font-sans">
+              &ldquo;{currentReadBackText}&rdquo;
             </p>
             <p className="text-[10px] text-slate-500">
               * Read-back regenerates automatically whenever you correct any measurement or field.
@@ -1088,7 +1111,7 @@ export default function ConfirmScreen() {
                 <button
                   type="button"
                   onClick={performExtraction}
-                  className="bg-amber-600 hover:bg-amber-700 text-white px-3 py-1.5 rounded-lg text-xs font-bold transition-colors shadow-xs"
+                  className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-xl text-xs font-bold transition-colors shadow-xs min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-amber-500"
                   title="Requests a fresh draft session from backend"
                 >
                   🔄 Re-extract Fresh Draft
@@ -1113,7 +1136,7 @@ export default function ConfirmScreen() {
                 unreviewedUncertainFields.length > 0 ||
                 unresolvedFields.length > 0
               }
-              className={`w-full flex items-center justify-center font-bold py-3 px-4 rounded-xl text-xs min-h-[48px] shadow-sm transition-colors ${
+              className={`w-full flex items-center justify-center font-bold py-3.5 px-4 rounded-xl text-xs min-h-[48px] shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-1 ${
                 dataState === 'saving'
                   ? 'bg-blue-600 text-white cursor-wait opacity-80'
                   : dataState === 'failed-to-save'
@@ -1154,7 +1177,7 @@ export default function ConfirmScreen() {
                 type="button"
                 onClick={handleCancelDraft}
                 disabled={dataState === 'saving'}
-                className="flex-1 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[42px]"
+                className="flex-1 flex items-center justify-center bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[44px] focus:outline-none focus:ring-2 focus:ring-slate-400"
               >
                 Cancel (Keep Draft)
               </button>
@@ -1162,7 +1185,8 @@ export default function ConfirmScreen() {
                 type="button"
                 onClick={handleDeleteDraft}
                 disabled={dataState === 'saving'}
-                className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[42px]"
+                aria-label="Delete stored visit draft"
+                className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[44px] focus:outline-none focus:ring-2 focus:ring-red-400"
                 title="Permanently discard and delete this draft"
               >
                 🗑️ Delete Draft
@@ -1205,33 +1229,37 @@ function FieldRow({
 
   if (isEditing) {
     return (
-      <div className="p-3 bg-emerald-50 border-2 border-emerald-400 rounded-xl space-y-2.5 animate-fadeIn">
+      <div className="p-3.5 bg-emerald-50 border-2 border-emerald-400 rounded-xl space-y-2.5 animate-fadeIn">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-bold text-emerald-950">{label}:</label>
+          <label htmlFor={`field-input-${fieldKey}`} className="text-xs font-bold text-emerald-950">
+            {label}:
+          </label>
           <span className="text-[10px] bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded font-bold uppercase tracking-wider">
             Editing
           </span>
         </div>
         <input
+          id={`field-input-${fieldKey}`}
           type={inputType}
           value={editValue}
           onChange={(e) => onChangeEdit(e.target.value)}
           placeholder={placeholder || `Enter ${label.toLowerCase()}...`}
+          aria-label={`Edit ${label}`}
           autoFocus
-          className="w-full text-xs p-2.5 border border-emerald-400 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 font-sans shadow-xs"
+          className="w-full text-xs p-3 min-h-[44px] border border-emerald-400 rounded-xl bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 font-sans shadow-xs"
         />
         <div className="flex gap-2 justify-end pt-1">
           <button
             type="button"
             onClick={onCancelEdit}
-            className="px-3 py-1.5 text-xs bg-slate-200 hover:bg-slate-300 rounded-lg text-slate-700 font-medium transition-colors"
+            className="px-4 py-2 min-h-[44px] text-xs bg-slate-200 hover:bg-slate-300 rounded-xl text-slate-700 font-medium transition-colors flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-slate-400"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={() => onSaveEdit(fieldKey)}
-            className="px-3.5 py-1.5 text-xs bg-emerald-700 hover:bg-emerald-800 rounded-lg text-white font-bold transition-colors shadow-xs"
+            className="px-4 py-2 min-h-[44px] text-xs bg-emerald-700 hover:bg-emerald-800 rounded-xl text-white font-bold transition-colors shadow-xs flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-emerald-600"
           >
             Update Field
           </button>
@@ -1242,31 +1270,40 @@ function FieldRow({
 
   return (
     <div
+      role="button"
+      tabIndex={0}
       onClick={() => onStartEdit(fieldKey, value)}
-      className={`p-2.5 rounded-lg flex justify-between items-center cursor-pointer transition-colors group border ${
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onStartEdit(fieldKey, value);
+        }
+      }}
+      aria-label={`${label}: ${isMissing ? 'Not stated' : value}. Tap to edit.`}
+      className={`p-3 rounded-xl flex justify-between items-center cursor-pointer transition-colors group border min-h-[48px] focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
         isCorrected
           ? 'bg-blue-50/70 hover:bg-blue-100/70 border-blue-200'
           : isUncertain
           ? 'bg-amber-50/80 hover:bg-amber-100/80 border-amber-300'
           : 'bg-slate-50 hover:bg-slate-100 border-transparent'
       }`}
-      title="Tap to review or edit this field"
+      title="Tap or press Enter to review/edit this field"
     >
-      <div className="flex items-center gap-1.5">
-        <span className="text-slate-600 font-medium">{label}:</span>
-        <span className="opacity-0 group-hover:opacity-100 text-slate-400 text-[10px] transition-opacity">
+      <div className="flex items-center gap-1.5 shrink-0">
+        <span className="text-slate-700 font-semibold">{label}:</span>
+        <span className="opacity-0 group-hover:opacity-100 group-focus:opacity-100 text-slate-400 text-xs transition-opacity">
           ✏️
         </span>
       </div>
 
-      <div className="flex items-center gap-2">
-        <div className="text-right">
+      <div className="flex flex-wrap items-center justify-end gap-1.5 text-right min-w-0">
+        <div>
           {isMissing ? (
             <span className="italic text-slate-400 text-[11px] bg-slate-200/60 px-2 py-0.5 rounded">
               Not stated
             </span>
           ) : (
-            <span className="font-semibold text-slate-800 text-xs">
+            <span className="font-semibold text-slate-800 text-xs break-words">
               {value}
             </span>
           )}
@@ -1280,7 +1317,7 @@ function FieldRow({
 
         {/* Status Badge */}
         <span
-          className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider ${
+          className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider shrink-0 ${
             isCorrected
               ? 'bg-blue-100 text-blue-900 border border-blue-300'
               : status === 'stated'

@@ -31,6 +31,7 @@ export default function ErrorMessage({
   return (
     <div
       role="alert"
+      aria-live="assertive"
       className={`p-3.5 bg-red-50 border-2 border-red-300 rounded-2xl space-y-2.5 text-xs text-red-900 shadow-sm ${className}`}
     >
       <div className="flex items-center justify-between">
@@ -59,7 +60,7 @@ export default function ErrorMessage({
           <button
             type="button"
             onClick={onRetry}
-            className="px-3.5 py-1.5 bg-red-700 hover:bg-red-800 text-white font-bold rounded-xl text-xs transition-colors shadow-xs min-h-[36px]"
+            className="px-4 py-2 bg-red-700 hover:bg-red-800 text-white font-bold rounded-xl text-xs transition-colors shadow-xs min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-red-600 focus:ring-offset-1"
           >
             {retryLabel}
           </button>
@@ -69,7 +70,7 @@ export default function ErrorMessage({
           <button
             type="button"
             onClick={onFallback}
-            className="px-3.5 py-1.5 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold rounded-xl text-xs transition-colors min-h-[36px]"
+            className="px-4 py-2 bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 font-bold rounded-xl text-xs transition-colors min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-slate-500 focus:ring-offset-1"
           >
             {fallbackLabel}
           </button>
@@ -79,7 +80,8 @@ export default function ErrorMessage({
           <button
             type="button"
             onClick={onDismiss}
-            className="px-2.5 py-1.5 text-red-700 hover:text-red-900 font-semibold text-xs ml-auto"
+            aria-label="Dismiss error notice"
+            className="px-3 py-2 text-red-700 hover:text-red-900 font-semibold text-xs ml-auto min-h-[44px] flex items-center justify-center focus:outline-none focus:underline"
           >
             Dismiss
           </button>

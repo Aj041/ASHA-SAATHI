@@ -111,12 +111,13 @@ export default function BeneficiaryScreen() {
       )}
 
       {followupUpdateError && (
-        <div className="bg-red-50 border border-red-300 rounded-xl p-3 text-xs text-red-900 flex items-center justify-between gap-2">
+        <div role="alert" aria-live="assertive" className="bg-red-50 border border-red-300 rounded-xl p-3 text-xs text-red-900 flex items-center justify-between gap-2 shadow-xs">
           <span>⚠️ {followupUpdateError}</span>
           <button
             type="button"
             onClick={() => setFollowupUpdateError(null)}
-            className="text-red-700 font-bold hover:underline"
+            aria-label="Dismiss error notice"
+            className="text-red-700 font-bold hover:underline min-h-[44px] px-2 flex items-center justify-center"
           >
             Dismiss
           </button>
@@ -129,7 +130,7 @@ export default function BeneficiaryScreen() {
           <p>Loading beneficiary record and visit history...</p>
         </div>
       ) : error ? (
-        <div className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 text-xs text-red-900 space-y-3 shadow-xs">
+        <div role="alert" aria-live="assertive" className="bg-red-50 border-2 border-red-300 rounded-2xl p-4 text-xs text-red-900 space-y-3 shadow-xs">
           <div className="flex items-start gap-2.5">
             <span className="text-xl">❌</span>
             <div>
@@ -137,17 +138,17 @@ export default function BeneficiaryScreen() {
               <p className="text-[11px] text-red-800 mt-0.5">{error}</p>
             </div>
           </div>
-          <div className="flex gap-2 pt-1">
+          <div className="flex flex-wrap gap-2 pt-1">
             <button
               type="button"
               onClick={loadHistory}
-              className="bg-red-700 hover:bg-red-800 text-white font-bold px-3.5 py-1.5 rounded-lg text-xs shadow-xs transition-colors"
+              className="bg-red-700 hover:bg-red-800 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-xs transition-colors min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-red-600"
             >
               🔄 Retry Loading History
             </button>
             <Link
               to="/"
-              className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold px-3 py-1.5 rounded-lg text-xs"
+              className="bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-semibold px-4 py-2 rounded-xl text-xs min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-slate-400"
             >
               Return to Dashboard
             </Link>
@@ -285,7 +286,7 @@ export default function BeneficiaryScreen() {
                               </div>
                               <div className="flex items-center gap-1.5">
                                 {f.status === 'completed' ? (
-                                  <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2 py-0.5 rounded font-bold uppercase">
+                                  <span className="text-[10px] bg-emerald-100 text-emerald-800 px-2.5 py-1.5 rounded-lg font-bold uppercase min-h-[44px] flex items-center">
                                     Completed ✅
                                   </span>
                                 ) : (
@@ -293,7 +294,8 @@ export default function BeneficiaryScreen() {
                                     type="button"
                                     onClick={() => handleCompleteFollowup(f.id)}
                                     disabled={completingFollowupId === f.id}
-                                    className="text-[10px] font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-2.5 py-1 rounded-lg transition-colors shadow-xs"
+                                    aria-label={`Mark follow-up due ${f.due_date} completed`}
+                                    className="text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-3 py-2 rounded-xl transition-colors shadow-xs min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-emerald-600"
                                   >
                                     {completingFollowupId === f.id ? 'Updating...' : '✓ Complete'}
                                   </button>
