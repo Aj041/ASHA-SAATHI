@@ -1,0 +1,64 @@
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
+
+from fastapi import APIRouter, HTTPException, Query, status
+
+from app.models import (
+    Beneficiary, BeneficiaryHistory, BriefingResponse, ConfirmedVisitRequest,
+    Followup, FollowupStatus, FollowupStatusUpdate, VisitCreateResponse,
+    VisitExtractionRequest,
+)
+from app.services import api_service
+
+router = APIRouter(prefix="/api")
+
+
+@router.get("/beneficiaries", response_model=list[Beneficiary])
+def beneficiaries(name: str | None = Query(default=None, max_length=100)):
+    return api_service.list_beneficiaries(name)
+
+
+@router.post("/visits", response_model=VisitCreateResponse, status_code=status.HTTP_201_CREATED)
+def save_visit(request: ConfirmedVisitRequest):
+    try:
+        return api_service.create_visit(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/beneficiaries/{beneficiary_id}/history", response_model=BeneficiaryHistory)
+def beneficiary_history(beneficiary_id: int):
+    result = api_service.beneficiary_history(beneficiary_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Beneficiary not found")
+    return result
+
+
+@router.get("/followups", response_model=list[Followup])
+def followups(
+    status_filter: FollowupStatus | None = Query(default=None, alias="status"),
+    due_date: date | None = None,
+    beneficiary_id: int | None = Query(default=None, gt=0),
+):
+    return api_service.list_followups(status_filter, due_date, beneficiary_id)
+
+
+@router.patch("/followups/{followup_id}", response_model=Followup)
+def patch_followup(followup_id: int, update: FollowupStatusUpdate):
+    result = api_service.update_followup(followup_id, update)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Follow-up not found")
+    return result
+
+
+@router.get("/briefing", response_model=BriefingResponse)
+def daily_briefing():
+    today = datetime.now(ZoneInfo("Asia/Kolkata")).date()
+    return api_service.briefing(today)
+
+
+@router.post("/visits/extract")
+def extract_visit(_request: VisitExtractionRequest):
+    raise HTTPException(status_code=501, detail="Visit extraction is not implemented yet")
