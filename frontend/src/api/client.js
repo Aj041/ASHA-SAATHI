@@ -20,7 +20,9 @@ import {
 import { extractStructuredVisitFromTranscript } from '../utils/codeSwitchParser.js';
 
 const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : (typeof process !== 'undefined' ? process.env : {});
-const BASE_URL = (env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
+const isProd = typeof import.meta !== 'undefined' && import.meta.env ? Boolean(import.meta.env.PROD) : false;
+const defaultBaseUrl = isProd ? '' : 'http://localhost:8000';
+const BASE_URL = (env.VITE_API_BASE_URL !== undefined ? env.VITE_API_BASE_URL : defaultBaseUrl).replace(/\/+$/, '');
 const USE_MOCKS = env.VITE_USE_MOCKS === 'false' || env.VITE_USE_MOCK_API === 'false' ? false : true;
 
 // In-memory mock storage for stateful mock updates during a session
