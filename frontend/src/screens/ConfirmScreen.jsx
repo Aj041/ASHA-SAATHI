@@ -453,9 +453,10 @@ export default function ConfirmScreen() {
         ...(existingId ? { beneficiary_id: existingId } : {}),
         beneficiary_name: confirmedFields.beneficiary_name || 'Beneficiary',
         age: confirmedFields.age ? parseInt(confirmedFields.age, 10) : (selectedBeneficiary?.age || null),
-        category: confirmedFields.visit_type?.toLowerCase().includes('anc')
-          ? 'pregnant'
-          : (selectedBeneficiary?.category || 'other'),
+        category:
+          confirmedFields.category ||
+          selectedBeneficiary?.category ||
+          null,
         village: selectedBeneficiary?.village || selectedBeneficiary?.village_or_ward || confirmedFields.village || 'Rampur Village',
         visit_date: confirmedFields.visit_date || new Date().toISOString().split('T')[0],
         language: languageCode || 'en-IN',

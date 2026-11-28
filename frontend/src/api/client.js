@@ -147,10 +147,15 @@ function normalizeExtractResponse(res) {
     status: statuses['beneficiary_name'] || (data.beneficiary_name ? 'stated' : 'missing'),
   };
 
-  // 2. Visit Type / Category
+  // 2. Beneficiary Category & Visit Type (Backend schema field is 'category', nullable)
+  const categoryVal = data.category ?? null;
+  fields.category = {
+    value: categoryVal,
+    status: statuses['category'] || (categoryVal ? 'stated' : 'missing'),
+  };
   const visitTypeVal =
     data.visit_type ||
-    (data.category ? (data.category === 'pregnant' ? 'ANC (Pregnant)' : data.category) : null);
+    (categoryVal ? (categoryVal === 'pregnant' ? 'ANC (Pregnant)' : categoryVal) : null);
   fields.visit_type = {
     value: visitTypeVal,
     status: statuses['category'] || statuses['visit_type'] || (visitTypeVal ? 'stated' : 'missing'),
