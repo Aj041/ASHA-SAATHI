@@ -21,7 +21,7 @@ import { extractStructuredVisitFromTranscript } from '../utils/codeSwitchParser.
 
 const env = typeof import.meta !== 'undefined' && import.meta.env ? import.meta.env : (typeof process !== 'undefined' ? process.env : {});
 const BASE_URL = (env.VITE_API_BASE_URL || 'http://localhost:8000').replace(/\/+$/, '');
-const USE_MOCKS = env.VITE_USE_MOCKS === 'false' ? false : true;
+const USE_MOCKS = env.VITE_USE_MOCKS === 'false' || env.VITE_USE_MOCK_API === 'false' ? false : true;
 
 // In-memory mock storage for stateful mock updates during a session
 let mockFollowups = [...MOCK_FOLLOWUPS];
