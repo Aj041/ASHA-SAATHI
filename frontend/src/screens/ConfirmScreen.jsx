@@ -10,15 +10,15 @@ import ClarificationPanel, { clearFieldBlocker } from '../features/clarification
 /**
  * Confirm Visit Screen (Route: /confirm)
  *
- * PROMPT 2.2 REQUIREMENTS:
- * 1. Calls POST /api/visits/extract and renders structured draft.
- * 2. Loading, error and retry states. Service failure shows clear message, offers editing transcript or sample demo flow.
- * 3. Status badges: 'stated', 'uncertain', 'missing'. Missing fields show 'Not stated', never 0 or a guess.
- * 4. Shows warnings, needs_clarification and clarification_questions via isolated module (src/features/clarification).
- * 5. Shows demo-mode label when is_demo_mode or mode says demo.
- * 6. Uncertain fields must be reviewed by the worker before confirm step is enabled.
- * 7. Notice: "Worker confirmation required: AI extraction is an initial draft. Always verify values before saving."
- * 8. Strictly NO clinical or value warnings.
+ * PROMPT 2.3 REQUIREMENTS (Tap-to-Edit Correction):
+ * 1. Tapping a field or pencil icon edits it in place, with save and cancel. Uses appropriate input types for dates and text.
+ * 2. Edited fields are marked "corrected by worker". Reviewing an uncertain field clears its uncertain status in UI state only.
+ * 3. Draft architecture: { extracted, edited_values, reviewed_fields } so original backend response is never overwritten.
+ * 4. After each edit, rebuilds the read-back text from corrected values dynamically.
+ * 5. Read-back fields come from READ_BACK_FIELDS constant (name, visit date, measurements with units, next follow-up date).
+ * 6. Missing values are skipped, never read as zero.
+ * 7. Cancelling an edit leaves the old value untouched.
+ * 8. NO spoken correction or re-recording flows.
  */
 
 export default function ConfirmScreen() {
@@ -54,11 +54,14 @@ export default function ConfirmScreen() {
   const [unresolvedFields, setUnresolvedFields] = useState([]);
   const [warnings, setWarnings] = useState([]);
 
-  // Draft Data & Editing State
+  // Draft Data Architecture (Prompt 2.3): { extracted, edited_values, reviewed_fields }
+  const [extractedData, setExtractedData] = useState({});   // Immutable raw backend response
+  const [editedValues, setEditedValues] = useState({});       // { [fieldKey]: workerCorrectedValue }
+  const [reviewedFields, setReviewedFields] = useState({});   // { [fieldKey]: true }
+
+  // Screen UI State
   const [dataState, setDataState] = useState('draft'); // 'draft' | 'confirmed' | 'failed-to-save'
   const [saveError, setSaveError] = useState(null);
-  const [fields, setFields] = useState({});
-  const [reviewedFields, setReviewedFields] = useState({});
   const [editingFieldKey, setEditingFieldKey] = useState(null);
   const [editInputValue, setEditInputValue] = useState('');
 
@@ -83,7 +86,12 @@ export default function ConfirmScreen() {
         setWarnings(response.warnings || []);
 
         if (response.fields) {
-          setFields(response.fields);
+          // Store in extractedData so original response is never overwritten
+          setExtractedData(response.fields);
+
+          // Reset edits and reviews on fresh extraction
+          setEditedValues({});
+          setReviewedFields({});
 
           // Check for duplicate beneficiaries if name exists
           const beneficiaryName = response.fields.beneficiary_name?.value;
@@ -100,9 +108,11 @@ export default function ConfirmScreen() {
         }
       }
     } catch (err) {
-      // Prompt 2.2: Service failure shows a clear message. Never fake a result in real mode.
+      // Service failure shows a clear message. Never fake a result in real mode.
       setExtractionError(err.message || 'Service unavailable. Could not connect to backend extraction service.');
-      setFields({});
+      setExtractedData({});
+      setEditedValues({});
+      setReviewedFields({});
     } finally {
       setLoading(false);
     }
@@ -120,25 +130,72 @@ export default function ConfirmScreen() {
     setExtractionError(null);
     setIsDemoMode(true);
     setDraftId(PROPOSED_EXTRACT_RESPONSE.draft_id);
-    setFields(PROPOSED_EXTRACT_RESPONSE.fields);
+    setExtractedData(PROPOSED_EXTRACT_RESPONSE.fields);
+    setEditedValues({});
+    setReviewedFields({});
     setClarificationQuestions([]);
     setUnresolvedFields([]);
   };
 
-  // 2. Dynamic Read-Back Text (Regenerates whenever fields change)
-  const currentReadBackText = useMemo(() => {
-    return generateReadBackText(fields, selectedLanguage.id);
-  }, [fields, selectedLanguage.id]);
+  // 2. Computed Active Fields View Model (Merges extracted + editedValues + reviewedFields)
+  const activeFields = useMemo(() => {
+    const result = {};
+    const allKeys = [
+      'beneficiary_name',
+      'visit_type',
+      'visit_date',
+      'blood_pressure',
+      'maternal_weight',
+      'services_given',
+      'next_follow_up_date',
+    ];
 
-  // 3. Uncertain Fields Review Gating (Prompt 2.2 Requirement)
-  const unreviewedUncertainFields = useMemo(() => {
-    return Object.keys(fields).filter((k) => {
-      const item = fields[k];
-      return item && item.status === 'uncertain' && !reviewedFields[k];
+    allKeys.forEach((key) => {
+      const original = extractedData[key] || { value: null, status: 'missing' };
+      const hasBeenEdited = Object.prototype.hasOwnProperty.call(editedValues, key);
+      const isReviewed = Boolean(reviewedFields[key]);
+
+      if (hasBeenEdited) {
+        const val = editedValues[key];
+        const isValEmpty = val === null || val === undefined || val === '';
+        result[key] = {
+          value: isValEmpty ? null : val,
+          status: isValEmpty ? 'missing' : 'corrected',
+          isCorrected: true,
+          isReviewed: true,
+          originalValue: original.value,
+          originalStatus: original.status,
+        };
+      } else if (isReviewed && original.status === 'uncertain') {
+        result[key] = {
+          ...original,
+          status: 'stated',
+          isReviewed: true,
+        };
+      } else {
+        result[key] = {
+          ...original,
+          isReviewed,
+        };
+      }
     });
-  }, [fields, reviewedFields]);
+    return result;
+  }, [extractedData, editedValues, reviewedFields]);
 
-  // 4. Tap-to-edit Handlers
+  // 3. Dynamic Read-Back Text (Prompt 2.3: Rebuilds after each edit from corrected values)
+  const currentReadBackText = useMemo(() => {
+    return generateReadBackText(activeFields, selectedLanguage.id);
+  }, [activeFields, selectedLanguage.id]);
+
+  // 4. Uncertain Fields Review Gating
+  const unreviewedUncertainFields = useMemo(() => {
+    return Object.keys(activeFields).filter((k) => {
+      const item = activeFields[k];
+      return item && item.status === 'uncertain' && !item.isReviewed;
+    });
+  }, [activeFields]);
+
+  // 5. Tap-to-edit Handlers (Save and Cancel)
   const handleStartEdit = (key, currentValue) => {
     setEditingFieldKey(key);
     setEditInputValue(currentValue || '');
@@ -146,12 +203,10 @@ export default function ConfirmScreen() {
 
   const handleSaveEdit = (key) => {
     const trimmed = editInputValue.trim();
-    setFields((prev) => ({
+    // Record in editedValues without mutating extractedData
+    setEditedValues((prev) => ({
       ...prev,
-      [key]: {
-        value: trimmed || null,
-        status: trimmed ? 'stated' : 'missing',
-      },
+      [key]: trimmed || null,
     }));
 
     // Mark field as reviewed (clears uncertain blocker)
@@ -163,10 +218,12 @@ export default function ConfirmScreen() {
   };
 
   const handleCancelEdit = () => {
+    // Prompt 2.3: Cancelling an edit leaves the old value untouched
     setEditingFieldKey(null);
+    setEditInputValue('');
   };
 
-  // 5. TTS Read-Back Toggle
+  // 6. TTS Read-Back Toggle
   const handleToggleReadAloud = () => {
     if (isSpeaking) {
       cancelSpeech();
@@ -175,7 +232,7 @@ export default function ConfirmScreen() {
     }
   };
 
-  // 6. Cancel Draft Action (A cancelled draft is never saved)
+  // 7. Cancel Draft Action (A cancelled draft is never saved)
   const handleCancelDraft = () => {
     const confirmed = window.confirm(
       'Are you sure you want to cancel this visit draft? All extracted information will be discarded and never saved.'
@@ -187,7 +244,7 @@ export default function ConfirmScreen() {
     }
   };
 
-  // 7. Confirm & Save Record Action
+  // 8. Confirm & Save Record Action
   const handleConfirmAndSave = async () => {
     cancelSpeech();
 
@@ -210,8 +267,8 @@ export default function ConfirmScreen() {
     const existingId = selectedBeneficiaryId ? parseInt(selectedBeneficiaryId, 10) : null;
 
     const confirmedFields = {};
-    Object.keys(fields).forEach((k) => {
-      confirmedFields[k] = fields[k]?.value ?? null;
+    Object.keys(activeFields).forEach((k) => {
+      confirmedFields[k] = activeFields[k]?.value ?? null;
     });
 
     // Parse blood pressure into systolic & diastolic
@@ -286,7 +343,7 @@ export default function ConfirmScreen() {
 
   return (
     <div className="space-y-4 pb-8">
-      {/* 1. Screen Header & Demo Mode Label (Prompt 2.2 Requirement) */}
+      {/* 1. Screen Header & Demo Mode Label */}
       <div className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-2">
@@ -317,7 +374,7 @@ export default function ConfirmScreen() {
         </span>
       </div>
 
-      {/* 2. Mandatory Human Verification Notice (Strictly NO clinical warnings) */}
+      {/* 2. Mandatory Human Verification Notice */}
       <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-950 flex gap-2.5 items-start shadow-sm">
         <span className="text-base leading-none">⚠️</span>
         <div>
@@ -339,7 +396,7 @@ export default function ConfirmScreen() {
         </p>
       </div>
 
-      {/* 4. Extraction Error State (Real Mode Backend Down - Never fake result) */}
+      {/* 4. Extraction Error State */}
       {extractionError && (
         <div className="bg-red-50 border-2 border-red-300 rounded-xl p-4 text-xs text-red-800 space-y-3 shadow-sm">
           <div className="flex items-start gap-2">
@@ -375,7 +432,7 @@ export default function ConfirmScreen() {
         </div>
       )}
 
-      {/* 5. Isolated Clarification & Warning Panel (Prompt 2.2 Requirement) */}
+      {/* 5. Isolated Clarification Panel */}
       {!extractionError && (
         <ClarificationPanel
           clarificationQuestions={clarificationQuestions}
@@ -496,8 +553,9 @@ export default function ConfirmScreen() {
               <FieldRow
                 fieldKey="beneficiary_name"
                 label="Beneficiary Name"
-                fieldData={fields.beneficiary_name}
-                isReviewed={Boolean(reviewedFields.beneficiary_name)}
+                fieldData={activeFields.beneficiary_name}
+                inputType="text"
+                placeholder="e.g. Sunita Devi"
                 isEditing={editingFieldKey === 'beneficiary_name'}
                 editValue={editInputValue}
                 onStartEdit={handleStartEdit}
@@ -510,8 +568,9 @@ export default function ConfirmScreen() {
               <FieldRow
                 fieldKey="visit_type"
                 label="Visit Type"
-                fieldData={fields.visit_type}
-                isReviewed={Boolean(reviewedFields.visit_type)}
+                fieldData={activeFields.visit_type}
+                inputType="text"
+                placeholder="e.g. ANC (Pregnant), PNC, Immunization"
                 isEditing={editingFieldKey === 'visit_type'}
                 editValue={editInputValue}
                 onStartEdit={handleStartEdit}
@@ -520,12 +579,13 @@ export default function ConfirmScreen() {
                 onCancelEdit={handleCancelEdit}
               />
 
-              {/* Visit Date */}
+              {/* Visit Date (Date input) */}
               <FieldRow
                 fieldKey="visit_date"
                 label="Visit Date"
-                fieldData={fields.visit_date}
-                isReviewed={Boolean(reviewedFields.visit_date)}
+                fieldData={activeFields.visit_date}
+                inputType="date"
+                placeholder="YYYY-MM-DD"
                 isEditing={editingFieldKey === 'visit_date'}
                 editValue={editInputValue}
                 onStartEdit={handleStartEdit}
@@ -538,8 +598,9 @@ export default function ConfirmScreen() {
               <FieldRow
                 fieldKey="blood_pressure"
                 label="Blood Pressure (BP)"
-                fieldData={fields.blood_pressure}
-                isReviewed={Boolean(reviewedFields.blood_pressure)}
+                fieldData={activeFields.blood_pressure}
+                inputType="text"
+                placeholder="e.g. 120/80"
                 isEditing={editingFieldKey === 'blood_pressure'}
                 editValue={editInputValue}
                 onStartEdit={handleStartEdit}
@@ -552,8 +613,9 @@ export default function ConfirmScreen() {
               <FieldRow
                 fieldKey="maternal_weight"
                 label="Maternal Weight"
-                fieldData={fields.maternal_weight}
-                isReviewed={Boolean(reviewedFields.maternal_weight)}
+                fieldData={activeFields.maternal_weight}
+                inputType="text"
+                placeholder="e.g. 54 kg"
                 isEditing={editingFieldKey === 'maternal_weight'}
                 editValue={editInputValue}
                 onStartEdit={handleStartEdit}
@@ -566,8 +628,9 @@ export default function ConfirmScreen() {
               <FieldRow
                 fieldKey="services_given"
                 label="Services & Supplies"
-                fieldData={fields.services_given}
-                isReviewed={Boolean(reviewedFields.services_given)}
+                fieldData={activeFields.services_given}
+                inputType="text"
+                placeholder="e.g. IFA tablets, Nutrition counselling"
                 isEditing={editingFieldKey === 'services_given'}
                 editValue={editInputValue}
                 onStartEdit={handleStartEdit}
@@ -576,12 +639,13 @@ export default function ConfirmScreen() {
                 onCancelEdit={handleCancelEdit}
               />
 
-              {/* Next Follow-up Date */}
+              {/* Next Follow-up Date (Date input) */}
               <FieldRow
                 fieldKey="next_follow_up_date"
                 label="Next Follow-up Date"
-                fieldData={fields.next_follow_up_date}
-                isReviewed={Boolean(reviewedFields.next_follow_up_date)}
+                fieldData={activeFields.next_follow_up_date}
+                inputType="date"
+                placeholder="YYYY-MM-DD"
                 isEditing={editingFieldKey === 'next_follow_up_date'}
                 editValue={editInputValue}
                 onStartEdit={handleStartEdit}
@@ -592,7 +656,7 @@ export default function ConfirmScreen() {
             </div>
           )}
 
-          {/* 9. Spoken Read-Back Section */}
+          {/* 9. Spoken Read-Back Section (Regenerates after each edit) */}
           <div className="mt-4 pt-3 border-t border-slate-100 bg-emerald-50/60 rounded-xl p-3 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-emerald-900 flex items-center gap-1.5">
@@ -676,14 +740,19 @@ export default function ConfirmScreen() {
 }
 
 /**
- * FieldRow Component with Inline Tap-to-Edit and Status Badges
- * LOCKED DECISION: Missing values are shown as 'Not stated'; never 0 or a fabricated guess.
+ * FieldRow Component with Inline Tap-to-Edit
+ * PROMPT 2.3 REQUIREMENTS:
+ * - Marked "corrected by worker" when edited.
+ * - Reviewing an uncertain field clears its uncertain status in UI state.
+ * - Missing values are shown as 'Not stated'; never 0 or a fabricated guess.
+ * - Cancelling leaves the old value untouched.
  */
 function FieldRow({
   fieldKey,
   label,
   fieldData,
-  isReviewed,
+  inputType = 'text',
+  placeholder = '',
   isEditing,
   editValue,
   onStartEdit,
@@ -692,40 +761,43 @@ function FieldRow({
   onCancelEdit,
 }) {
   const value = fieldData?.value;
-  const rawStatus = fieldData?.status || (value ? 'stated' : 'missing');
-  const status = isReviewed ? 'stated' : rawStatus;
+  const status = fieldData?.status || (value ? 'stated' : 'missing');
+  const isCorrected = fieldData?.isCorrected || status === 'corrected';
   const isMissing = status === 'missing' || value === null || value === undefined || value === '';
   const isUncertain = status === 'uncertain';
+  const originalValue = fieldData?.originalValue;
 
   if (isEditing) {
     return (
-      <div className="p-2.5 bg-emerald-50 border border-emerald-300 rounded-lg space-y-2">
+      <div className="p-3 bg-emerald-50 border-2 border-emerald-400 rounded-xl space-y-2.5 animate-fadeIn">
         <div className="flex items-center justify-between">
-          <label className="text-xs font-bold text-emerald-900">{label}:</label>
-          <span className="text-[10px] text-emerald-700 font-semibold">Editing &amp; Verifying</span>
+          <label className="text-xs font-bold text-emerald-950">{label}:</label>
+          <span className="text-[10px] bg-emerald-200 text-emerald-900 px-2 py-0.5 rounded font-bold uppercase tracking-wider">
+            Editing
+          </span>
         </div>
         <input
-          type="text"
+          type={inputType}
           value={editValue}
           onChange={(e) => onChangeEdit(e.target.value)}
-          placeholder={`Enter ${label.toLowerCase()}...`}
+          placeholder={placeholder || `Enter ${label.toLowerCase()}...`}
           autoFocus
-          className="w-full text-xs p-2 border border-emerald-400 rounded bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 font-sans"
+          className="w-full text-xs p-2.5 border border-emerald-400 rounded-lg bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 font-sans shadow-xs"
         />
-        <div className="flex gap-2 justify-end">
+        <div className="flex gap-2 justify-end pt-1">
           <button
             type="button"
             onClick={onCancelEdit}
-            className="px-2.5 py-1 text-[11px] bg-slate-200 hover:bg-slate-300 rounded text-slate-700 font-medium"
+            className="px-3 py-1.5 text-xs bg-slate-200 hover:bg-slate-300 rounded-lg text-slate-700 font-medium transition-colors"
           >
             Cancel
           </button>
           <button
             type="button"
             onClick={() => onSaveEdit(fieldKey)}
-            className="px-3 py-1 text-[11px] bg-emerald-700 hover:bg-emerald-800 rounded text-white font-bold"
+            className="px-3.5 py-1.5 text-xs bg-emerald-700 hover:bg-emerald-800 rounded-lg text-white font-bold transition-colors shadow-xs"
           >
-            Confirm Value
+            Update Field
           </button>
         </div>
       </div>
@@ -736,7 +808,9 @@ function FieldRow({
     <div
       onClick={() => onStartEdit(fieldKey, value)}
       className={`p-2.5 rounded-lg flex justify-between items-center cursor-pointer transition-colors group border ${
-        isUncertain
+        isCorrected
+          ? 'bg-blue-50/70 hover:bg-blue-100/70 border-blue-200'
+          : isUncertain
           ? 'bg-amber-50/80 hover:bg-amber-100/80 border-amber-300'
           : 'bg-slate-50 hover:bg-slate-100 border-transparent'
       }`}
@@ -744,30 +818,47 @@ function FieldRow({
     >
       <div className="flex items-center gap-1.5">
         <span className="text-slate-600 font-medium">{label}:</span>
-        <span className="opacity-0 group-hover:opacity-100 text-slate-400 text-[10px]">✏️</span>
+        <span className="opacity-0 group-hover:opacity-100 text-slate-400 text-[10px] transition-opacity">
+          ✏️
+        </span>
       </div>
 
       <div className="flex items-center gap-2">
-        {isMissing ? (
-          <span className="italic text-slate-400 text-[11px] bg-slate-200/60 px-2 py-0.5 rounded">
-            Not stated
-          </span>
-        ) : (
-          <span className="font-semibold text-slate-800 text-xs">
-            {value}
-          </span>
-        )}
+        <div className="text-right">
+          {isMissing ? (
+            <span className="italic text-slate-400 text-[11px] bg-slate-200/60 px-2 py-0.5 rounded">
+              Not stated
+            </span>
+          ) : (
+            <span className="font-semibold text-slate-800 text-xs">
+              {value}
+            </span>
+          )}
 
+          {isCorrected && originalValue !== undefined && originalValue !== value && (
+            <p className="text-[10px] text-slate-400 italic">
+              Original: {originalValue || 'Not stated'}
+            </p>
+          )}
+        </div>
+
+        {/* Status Badge */}
         <span
           className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider ${
-            status === 'stated'
+            isCorrected
+              ? 'bg-blue-100 text-blue-900 border border-blue-300'
+              : status === 'stated'
               ? 'bg-emerald-100 text-emerald-800'
               : status === 'uncertain'
               ? 'bg-amber-200 text-amber-900 border border-amber-400'
               : 'bg-slate-200 text-slate-600'
           }`}
         >
-          {status === 'uncertain' ? '⚠️ uncertain' : status}
+          {isCorrected
+            ? '✏️ Corrected by worker'
+            : status === 'uncertain'
+            ? '⚠️ uncertain'
+            : status}
         </span>
       </div>
     </div>

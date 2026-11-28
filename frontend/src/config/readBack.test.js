@@ -46,6 +46,33 @@ test('generateReadBackText never reads missing value as zero', () => {
   assert.ok(!text.includes('weight'));
 });
 
+test('generateReadBackText updates dynamically when a measurement is corrected', () => {
+  const originalFields = {
+    beneficiary_name: { value: 'Sunita Devi', status: 'stated' },
+    visit_date: { value: '2026-11-28', status: 'stated' },
+    blood_pressure: { value: '110/70', status: 'stated' },
+    maternal_weight: { value: '52', status: 'stated' },
+    next_follow_up_date: { value: '2026-12-05', status: 'stated' },
+  };
+
+  const initialText = generateReadBackText(originalFields, 'en-IN');
+  assert.ok(initialText.includes('110/70'));
+  assert.ok(initialText.includes('52 kg'));
+
+  // Worker corrects blood pressure to 120/80 and weight to 54
+  const correctedFields = {
+    ...originalFields,
+    blood_pressure: { value: '120/80', status: 'stated', isCorrected: true },
+    maternal_weight: { value: '54', status: 'stated', isCorrected: true },
+  };
+
+  const updatedText = generateReadBackText(correctedFields, 'en-IN');
+  assert.ok(updatedText.includes('120/80'));
+  assert.ok(updatedText.includes('54 kg'));
+  assert.ok(!updatedText.includes('110/70'));
+  assert.ok(!updatedText.includes('52 kg'));
+});
+
 test('generateReadBackText generates natural text in Hindi', () => {
   const fields = {
     beneficiary_name: { value: 'सुनीता देवी', status: 'stated' },
@@ -61,3 +88,5 @@ test('generateReadBackText generates natural text in Hindi', () => {
   assert.ok(!text.includes('वजन'));
   assert.ok(!text.includes('शून्य'));
 });
+
+
