@@ -57,6 +57,7 @@ export default function ConfirmScreen() {
   const [extractionError, setExtractionError] = useState(null);
   const [draftId, setDraftId] = useState(null);
   const [isDemoMode, setIsDemoMode] = useState(true);
+  const [extractionMode, setExtractionMode] = useState('demo');
   const [needsClarification, setNeedsClarification] = useState(false);
   const [clarificationQuestions, setClarificationQuestions] = useState([]);
   const [unresolvedFields, setUnresolvedFields] = useState([]);
@@ -83,7 +84,9 @@ export default function ConfirmScreen() {
       const response = await extractVisit(originalTranscript, languageCode);
       if (response) {
         setDraftId(response.draft_id || null);
-        setIsDemoMode(response.is_demo_mode !== undefined ? response.is_demo_mode : response.mode === 'demo');
+        const demoStatus = response.is_demo_mode !== undefined ? response.is_demo_mode : response.mode === 'demo';
+        setIsDemoMode(demoStatus);
+        setExtractionMode(response.mode || (demoStatus ? 'demo' : 'ai'));
         setNeedsClarification(Boolean(response.needs_clarification));
         setClarificationQuestions(response.clarification_questions || []);
         setUnresolvedFields(response.unresolved_fields || []);
@@ -134,6 +137,7 @@ export default function ConfirmScreen() {
   const handleUseSampleFlow = () => {
     setExtractionError(null);
     setIsDemoMode(true);
+    setExtractionMode('demo');
     setDraftId(PROPOSED_EXTRACT_RESPONSE.draft_id);
     setExtractedData(PROPOSED_EXTRACT_RESPONSE.fields);
     setEditedValues({});
@@ -513,11 +517,15 @@ export default function ConfirmScreen() {
       {/* 1. Screen Header & Demo Mode Label */}
       <div className="flex items-center justify-between">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h2 className="text-lg font-bold text-slate-900">{t('confirm_title')}</h2>
-            {isDemoMode && (
+            {extractionMode === 'ai' || (!isDemoMode && extractionMode !== 'demo') ? (
+              <span className="text-[10px] bg-purple-100 text-purple-900 border border-purple-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
+                🤖 Groq AI Assisted (Third-Party LLM • Fictional Data Only)
+              </span>
+            ) : (
               <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
-                DEMO MODE
+                ⚙️ Keyless Deterministic Mode (Fictional Data Only)
               </span>
             )}
           </div>
@@ -559,7 +567,7 @@ export default function ConfirmScreen() {
             <div>
               <h3 className="text-base font-bold text-emerald-950">Visit Record Confirmed &amp; Saved!</h3>
               <p className="text-xs text-emerald-800">
-                Official health record committed to SQLite database with verified values.
+                Health record committed to local database with worker-verified values.
               </p>
             </div>
           </div>

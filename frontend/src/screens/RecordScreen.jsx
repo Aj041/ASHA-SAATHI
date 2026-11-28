@@ -125,9 +125,14 @@ export default function RecordScreen() {
           <h2 className="text-lg font-bold text-slate-900">{t('record_visit_title')}</h2>
           <p className="text-xs text-slate-500">Universal voice input with fallback editing</p>
         </div>
-        <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
-          /record
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full uppercase tracking-wider shadow-2xs">
+            Fictional Data Only
+          </span>
+          <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
+            /record
+          </span>
+        </div>
       </div>
 
       {/* 2. Active Language Mode Badge (Prompt 2.1: label hi-en & kn-en as typed/preset input) */}

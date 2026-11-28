@@ -81,4 +81,4 @@ export const SUPPORTED_LANGUAGES = [
 export const DEFAULT_LANGUAGE =
   SUPPORTED_LANGUAGES.find((lang) => lang.isDefault) || SUPPORTED_LANGUAGES[0];
 
-export const DEVICE_SPEECH_NOTE = 'Speech support adapts across browsers. Code-switching (Hinglish/Kanglish) supported.';
+export const DEVICE_SPEECH_NOTE = 'Speech support depends on your device and browser. Hinglish and Kanglish are available as typed or preset input.';
