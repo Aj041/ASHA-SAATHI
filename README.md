@@ -118,6 +118,12 @@ uvicorn app.main:app --app-dir backend --reload --port 8000 --no-access-log
 pytest backend/
 ```
 
+### Continuous integration
+
+GitHub Actions runs on pushes and pull requests. It caches pip and npm downloads using the backend requirements and frontend lockfile, then runs both test suites, the real-API frontend build, the OpenAPI snapshot check, and a keyless Docker smoke test. The smoke container uses temporary SQLite storage and has no outbound network access.
+
+Run `python check_openapi.py` from `backend/` to compare both snapshots against FastAPI. Run `python check_openapi.py --write` after an intentional API schema change to regenerate both files.
+
 ### Environment Variables
 | Variable | Scope | Description | Default (Dev) | Default (Docker/Prod) |
 | :--- | :--- | :--- | :---: | :---: |
