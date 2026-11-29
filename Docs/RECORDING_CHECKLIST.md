@@ -10,7 +10,7 @@
 
 | Step | Item | Status | Notes |
 | :---: | :--- | :---: | :--- |
-| **1** | **Clean Docker Environment** | [ ] | Start fresh container: `docker compose down -v && docker compose up --build -d`. |
+| **1** | **Docker Environment** | [ ] | Follow the [Docker runbook](DOCKER_CHECK.md). Use a separate Compose project if you need an empty demo database. |
 | **2** | **App URL** | [ ] | Open `http://localhost:3000` in browser. |
 | **3** | **Demo Banner** | [ ] | Confirm persistent amber banner displays: `DEMO MODE: Keyless deterministic extraction active`. |
 | **4** | **Browser Permissions** | [ ] | Ensure microphone permission is pre-granted to `http://localhost:3000` so no popups interrupt. |

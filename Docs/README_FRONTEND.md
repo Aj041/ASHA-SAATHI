@@ -1,110 +1,39 @@
-# Frontend Documentation: ASHA Saathi
+# Frontend development
 
-> **Note for Person 2:** This document contains the frontend section to be merged into the root `README.md`.
+The React and Vite client supports direct backend integration and in-memory mock mode. Use fictional data in both modes. For installation and backend setup, see the [project README](../README.md#develop-locally).
 
----
+## Configuration
 
-## 1. Quick Start & Local Development
+Use Node.js 22 and install with `npm ci` from `frontend/`. Vite reads `frontend/.env.local` for local overrides.
 
-### Prerequisites
-- **Node.js:** `v20.x` or `v22.x` (LTS recommended)
-- **Package Manager:** `npm` ($\ge 10.x$)
+| Variable | Behavior |
+| --- | --- |
+| `VITE_API_BASE_URL` | Default development URL is `http://localhost:8000`. The default production API base is same-origin. |
+| `VITE_USE_MOCKS` and `VITE_USE_MOCK_API` | Either flag set to `false` selects the real backend. With neither set to `false`, the frontend uses mocks. |
 
-### Installation
-From the repository root, install frontend dependencies:
+Vite values are public client configuration. Keep Groq keys in the backend runtime.
+
+## Run, test, and build
+
+From `frontend/`:
+
 ```sh
-npm install --prefix frontend
+npm ci
+npm run dev -- --host 127.0.0.1
+npm test
+npm run build
 ```
 
-### Running the Development Server
-```sh
-npm run dev --prefix frontend
-```
-The development server starts with Hot Module Replacement (HMR) at:
-**`http://localhost:5173`**
+The dev server normally listens on port 5173. Open `http://127.0.0.1:5173` when using the host flag above. Ensure the backend is healthy before exercising real-mode calls. For a real-API build, set both mock flags to `false` before running the build. Set `VITE_API_BASE_URL=/` for a same-origin build. Vite resolves these settings at build time, so rebuild after changes. The build writes `frontend/dist/`. The frontend tests use mocks, and CI sets both mock flags to `true` for that step. The verified suite contains 69 tests.
 
-### Running Automated Frontend Unit Tests
-ASHA Saathi uses the native Node test runner for high-speed, zero-dependency testing:
-```sh
-npm test --prefix frontend
-```
-**Status:** All 65 tests pass covering parser rules, draft persistence, read-back synthesis, name-variant fallback, and API contracts.
+## Review screens
 
-### Building for Production
-```sh
-npm run build --prefix frontend
-```
-The production bundle is compiled into **`frontend/dist/`** containing minified HTML, optimized JavaScript, and Tailwind CSS.
+The client submits the original transcript and adapts the backend draft into display fields. It shows supplied verbatim excerpts and their field sources. A missing excerpt leaves the evidence area empty. The overall mode and individual field sources can differ. An ambiguous measurement remains uncertain until corrected. The server still verifies its own clarification blockers when saving.
 
----
+The client stores unsaved edits in browser session storage. The backend also stores a temporary draft and assigns its own expiry. For an uncertain network save outcome, check beneficiary history. A retry that returns `draft_consumed` indicates the draft already saved. See [integration details](../backend/CONTRACT_ALIGNMENT.md).
 
-## 2. Environment Variables
+## Speech and device checks
 
-The frontend reads configuration via Vite's `import.meta.env` system. Create a `frontend/.env.local` file for local overrides (copy from `frontend/.env.example`):
+Speech recognition and synthesis depend on browser APIs, permissions, voices, and the network. Test on the actual demo device. The sound meter indicates microphone activity. Keep the typed or pasted transcript and visible read-back available when speech features are unavailable. On mobile, verify your local setup without exposing the unauthenticated API to untrusted networks.
 
-| Variable | Description | Default (Dev) | Default (Docker / Prod) |
-| :--- | :--- | :---: | :---: |
-| `VITE_API_BASE_URL` | Base URL for FastAPI backend endpoints | `http://localhost:8000` | `""` (Same-origin relative base) |
-| `VITE_USE_MOCKS` | Enable mock API responses when running frontend standalone | `false` | `false` |
-| `VITE_USE_MOCK_API` | Alternative alias for mock mode | `false` | `false` |
-
-> **Production Same-Origin Note:** In production (`npm run build`), `VITE_API_BASE_URL` dynamically defaults to relative paths (`""`), allowing FastAPI to serve both the frontend bundle and `/api/...` endpoints from the same origin on port `3000` with zero CORS configuration.
-
----
-
-## 3. Demo Modes & Extraction Architecture
-
-1. **Deterministic Demo Mode (Default / Keyless):**
-   - Requires zero third-party API keys or `.env` files.
-   - Visits are parsed by deterministic regex/token rules.
-   - Identified in the UI by the badge: `⚙️ Deterministic Rules (Local extraction • Keyless mode • Fictional data only)`.
-2. **AI-Assisted Mode (Optional):**
-   - Enabled when Person 2 provides a valid `GROQ_API_KEY`.
-   - Identified in the UI by the badge: `🤖 Groq AI Model (Transcript sent to an external AI service. Use fictional data only.)`.
-3. **Mandatory Worker Verification Safeguard:**
-   - Regardless of extraction mode, AI extraction is treated strictly as an initial draft.
-   - The worker must visually verify all fields, resolve any clarification blockers, and explicitly check the confirmation box before saving.
-   - An immediate double-submit lock prevents repeated taps on the save button from generating duplicate records.
-
----
-
-## 4. Browser Speech & Audio Engine Support
-
-ASHA Saathi uses the standard browser **Web Speech API** (`webkitSpeechRecognition` / `SpeechRecognition`) and **SpeechSynthesis API** (`window.speechSynthesis`).
-
-### Actually Tested Browsers & Devices
-
-| Device / Hardware | Browser & Version | Speech Recognition (Mic Input) | Speech Synthesis (TTS Readout) | Verified Behavior & Fallback |
-| :--- | :--- | :---: | :---: | :--- |
-| **Apple Mac (macOS Sonoma / Sequoia)** | Google Chrome 131+ | ✅ Verified | ✅ Verified | Primary tested environment; Indian English, Hindi, and Kannada recognition & playback. |
-| **Apple Mac (macOS Sonoma / Sequoia)** | Microsoft Edge 131+ | ✅ Verified | ✅ Verified | Chromium speech engine functional with high-fidelity voices. |
-| **Apple Mac (macOS Sonoma / Sequoia)** | Apple Safari 18+ | ✅ Verified | ✅ Verified | Webkit SpeechSynthesis supported; microphone prompts for explicit OS permissions. |
-| **Apple Mac (macOS Sonoma / Sequoia)** | Mozilla Firefox 133+ | ⚠️ Fallback Active | ✅ Verified | Firefox does not implement native Web Speech recognition; direct typing & preset card fallbacks verified 100%. |
-| **Apple Mac (macOS Sonoma / Sequoia)** | Brave Browser 1.73+ | ⚠️ Fallback Active | ✅ Verified | Brave Shields blocks cloud ASR; direct typing & preset card fallbacks verified 100%. |
-| **Android Smartphone (Mobile Viewport)** | Google Chrome Mobile 131+ | ✅ Verified | ✅ Verified | Tested mobile responsiveness down to 375px viewports with touch targets $\ge 44$px. |
-
-*(All other operating systems and browsers are left out as unverified.)*
-
-### Audio Level Meter vs. Transcription
-- The visual audio level meter on the Record screen measures **microphone sound activity only**.
-- It does **not** recognize or transcribe speech. Speech transcription is handled independently by the browser's speech recognition engine or fallback text input.
-
----
-
-## 5. Known Limitations (Honest Disclosure)
-
-1. **Browser Speech Dependencies:** Speech-to-text recognition quality depends entirely on the browser's underlying cloud or local speech engine and the device's microphone quality. Speech recognition depends on your browser, device, and network. Workers can always type or paste the transcript directly.
-2. **Code-Mixed Language Limits:** Native browser speech recognition runs single-language acoustic models (`hi-IN`, `kn-IN`, or `en-IN`). Code-mixed phrases (Hinglish/Kanglish) are supported through client-side term harmonization and quick preset buttons, not full multilingual speech decoding.
-3. **Regional Voice Availability:** Spoken follow-up read-backs and daily briefings depend on the voices installed on the host operating system. If no Hindi or Kannada voice exists on the user's phone, the full text is displayed visually on screen with a clear advisory note.
-4. **Fictional Data Only:** This prototype must strictly be demonstrated using synthetic, fictional household scenarios. No real patient data should ever be entered.
-
----
-
-## 6. What is Not Implemented (Out of Scope)
-
-To maintain safety and scope discipline, the following are explicitly **not implemented**:
-- **Zero Offline Operation:** Offline mode is **not available**. If the backend server is unreachable, visit records cannot be saved. In-flight visit drafts are temporarily kept on the local device only (in the browser's session storage) and are **never saved on the server** until connectivity is restored and the worker explicitly confirms.
-- **Zero Government Portal Integration:** No connection to RCH, Anmol, Ayushman Bharat, or government health registries.
-- **Zero Diagnostic or Prescription Advice:** The application strictly performs clerical record-keeping; it never calculates clinical risk scores, provides medical diagnoses, or suggests medication dosages.
-- **Zero Administrative Analytics:** No supervisor monitoring dashboards or performance grading metrics.
-- **Zero Real Patient Deployment:** Not approved for clinical trials or production healthcare delivery. This prototype is not ready for real patient data without an external security, privacy, and field-use review.
+Use the [manual checklist](FINAL_CHECK.md) before recording a demo.

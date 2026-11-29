@@ -15,7 +15,7 @@ Use fictional data only. This prototype has no production authentication or auth
 - Follow-up statuses: `pending`, `completed`, `cancelled` (default `pending`).
 - Saved beneficiary names and transcripts must contain non-whitespace text. Extraction may return a null beneficiary name until the worker identifies the person. Ages must be non-negative integers.
 - Unknown observations must be `null` or omitted; the frontend must not infer missing values. `observations` accepts keys such as `systolic_bp`, `diastolic_bp`, `temperature_celsius`, `weight_kg`, `pregnancy_month`, and `pregnancy_weeks`, plus other observation keys.
-- The intended flow is to collect a transcript, display extracted/corrected fields for the worker to review, and only save after explicit confirmation. Deterministic extraction is available at `POST /api/visits/extract`; it never writes to the database.
+- The worker reviews and corrects the extracted fields before confirming. `POST /api/visits/extract` stores a temporary draft only. Confirmed records are written by `POST /api/visits`.
 - Select an existing beneficiary by `beneficiary_id`. To create a new beneficiary, omit the ID and explicitly set `create_beneficiary: true`; the API always creates a separate record and never merges on name alone.
 
 ## Endpoints
@@ -133,7 +133,10 @@ Success `200`:
   "extracted_data":{"beneficiary_id":null,"beneficiary_name":"Anita","age":25,"category":"pregnant","village":null,"visit_date":"2026-11-28","language":"en-IN","transcript":"Anita, age 25, pregnant, BP 118/78, weight 54 kg, follow-up tomorrow.","observations":{"systolic_bp":118,"diastolic_bp":78,"weight_kg":54.0},"services":[],"notes":null,"followups":[{"due_date":"2026-11-29","reason":"Follow-up"}],"unresolved_fields":[]},
   "field_status":{"beneficiary_name":"stated","beneficiary_id":"missing","age":"stated","category":"stated","village":"missing","observations.systolic_bp":"stated","observations.diastolic_bp":"stated","observations.weight_kg":"stated","observations.temperature_celsius":"missing","observations.pregnancy_month":"missing","observations.pregnancy_weeks":"missing","observations.vaccination_status":"missing","services":"missing","followups":"stated","services.iron_tablets":"missing","services.folic_acid_tablets":"missing","services.vaccination":"missing","services.weight_measured":"missing","services.blood_pressure_measured":"missing","services.counselling":"missing","services.home_visit":"missing"},
   "missing_fields":[],"clarification_questions":[],
-  "needs_clarification":false,"confirmation_text":"Beneficiary: Anita. Category: pregnant. Age: 25. Blood pressure: 118/78. Weight: 54.0 kg. Next follow-up: 2026-11-29. Please review and confirm; this has not been saved.","mode":"demo","is_demo_mode":true
+  "needs_clarification":false,"confirmation_text":"Beneficiary: Anita. Category: pregnant. Age: 25. Blood pressure: 118/78. Weight: 54.0 kg. Next follow-up: 2026-11-29. Please review and confirm; this has not been saved.","mode":"demo","is_demo_mode":true,
+  "extraction_source":"deterministic",
+  "field_evidence":{"beneficiary_name":"Anita","observations.systolic_bp":"BP 118/78","observations.diastolic_bp":"BP 118/78","observations.weight_kg":"weight 54 kg"},
+  "field_sources":{"beneficiary_name":"deterministic","observations.systolic_bp":"deterministic","observations.diastolic_bp":"deterministic","observations.weight_kg":"deterministic"}
 }
 ```
 
@@ -158,22 +161,14 @@ The frontend should retain `draft_id` and the original transcript, let the worke
 
 ## Browser CORS
 
-The backend allows `http://localhost:5173` and `http://127.0.0.1:5173` by default, with GET/POST/PATCH and Accept/Content-Type headers. `CORS_ORIGINS` can specify additional comma-separated development origins. Credentials are not enabled. CORS does not authenticate API users; keep this unauthenticated prototype on a trusted local network and use synthetic records only.
+The backend allows `http://localhost:5173` and `http://127.0.0.1:5173` by default, with GET/POST/PATCH and Accept/Content-Type headers. A nonempty `CORS_ORIGINS` replaces the default list with comma-separated origins. Credentialed CORS is disabled. Keep this unauthenticated prototype on loopback and use fictional records only.
 # Extraction drafts and confirmed saves
 
 ## Optional Groq extraction
 
 The Groq provider uses the official Python SDK and JSON Object Mode (`response_format: {"type":"json_object"}`), then validates the JSON with the local Pydantic candidate schema and evidence checks. Its default model is `openai/gpt-oss-20b`. No new frontend request or response fields are required; the existing extraction response uses `mode` and `is_demo_mode` to report the active result. Draft IDs and server-side save validation are unchanged.
 
-Set `AI_ENABLED=true`, `GROQ_API_KEY`, `GROQ_MODEL=openai/gpt-oss-20b`, and `AI_TIMEOUT_SECONDS=8` in `backend/.env` (copy `backend/.env.example`). Install the official SDK through the pinned `requirements.txt`. AI is disabled by default. With AI disabled or the key missing, startup and extraction remain keyless and deterministic. Timeouts (bounded to 0.5–60 seconds), rate limits, SDK/network failures, invalid JSON/schema, and evidence failures fall back to deterministic extraction. No transcript is written to logs by this integration. When enabled, transcripts are sent to Groq for processing; use synthetic data for development and demos.
-
-PowerShell setup from `backend`:
-
-```powershell
-Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-# Edit .env: set AI_ENABLED=true and add your GROQ_API_KEY.
-```
+See the [Groq setup instructions](../README.md#optional-groq). AI is disabled by default. Startup and extraction remain keyless and deterministic when AI is disabled or the key is missing. Timeouts (bounded to 0.5–60 seconds), rate limits, SDK/network failures, invalid JSON/schema, and evidence failures trigger deterministic fallback. When enabled, Groq receives the transcript. Use fictional data only.
 
 `mode: "ai"` means a Groq response passed Pydantic validation and included at least one verified claim; it remains `ai` when validated values happen to match deterministic extraction. `is_demo_mode` is computed from `mode`. Core values without exact quoted evidence, required field labels/units, or valid field constraints cause deterministic fallback. Unsupported optional service claims are discarded individually; they cannot invalidate supported AI fields or be persisted. Explicit value disagreements become uncertain clarification blockers. This is conservative extraction validation, not clinical verification.
 
@@ -195,8 +190,6 @@ For extraction-based saving, send the same `draft_id` with the corrected `visit`
 
 Draft save errors use `{"detail":{"code":"...","message":"..."}}`: `unknown_draft` (404; re-extract), `draft_expired` (410; re-extract and review), `draft_consumed` (409; fetch saved state/history instead of retrying), `transcript_mismatch` (422; restore original transcript), `unresolved_clarification` (422; correct the listed fields), `invalid_correction` (422; restore authoritative language/date), `invalid_beneficiary` (400 when creation confirmation is missing, 404 for an unknown selected beneficiary), and `unconfirmed_save` (400; review and confirm). Invalid structured models return FastAPI 422 validation details. Failed validation or database work rolls back the draft claim and all visit records. Repeated successful submissions get 409 and cannot create duplicate visits.
 
-`draft_id` remains optional temporarily for backward compatibility. Requests without it use the legacy direct-save path and are not protected by server-tracked extraction blockers or replay protection. This is an explicit integrity bypass. After Person 1 integrates draft state, make `draft_id` required for extraction saves; retain a separate, clearly identified manual-entry review flow if needed. `confirmed` represents client assertion and does not prove worker identity or human review.
-
-Set `REQUIRE_EXTRACTION_DRAFT=true` to reject saves without a draft ID (`draft_required`, 400). The default is `false` for the frontend transition period; only server environment configuration controls this behavior. Draft related codes currently use `draft_expired` and `draft_consumed` for compatibility with this contract (some client SDKs may call these `expired_draft` and `consumed_draft`). A server detected invalid structured correction returns `invalid_correction`; malformed Pydantic fields retain FastAPI's standard 422 response.
+`REQUIRE_EXTRACTION_DRAFT=true` rejects saves without a draft ID (`draft_required`, 400). This is the Compose default. Direct backend runs default to `false` for compatibility. Legacy saves without a draft ID bypass server-tracked extraction blockers and replay protection. `confirmed` is a client assertion and cannot verify worker identity or human review.
 
 Frontend handoff: retain `draft_id`, original `transcript`, and the structured `extracted_data` in screen state from extraction through correction and save. Send the same ID and transcript on save; corrected values replace structured fields. On expiry, re-extract and repeat review. On consumed response, do not submit again.

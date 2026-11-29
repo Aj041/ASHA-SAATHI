@@ -1,224 +1,146 @@
 # ASHA Saathi (आशा साथी / ಆಶಾ ಸಾಥಿ)
 
-> **Voice-First Documentation & Follow-Up Companion for Frontline Community Health Workers**  
-> Built for Accredited Social Health Activists (ASHAs) delivering maternal and child healthcare across rural and urban India.
+ASHA Saathi is a voice-first documentation and follow-up prototype for Accredited Social Health Activists (ASHAs). A worker dictates, types, or pastes a visit transcript, reviews the extracted draft, selects or creates a beneficiary, and explicitly confirms the visit. The dashboard shows due and overdue follow-ups. The app is for **fictional data only** and has **no production authentication or authorization**.
 
-[![Docker Deployment](https://img.shields.io/badge/Docker-Single--Port%203000-0284c7?style=flat-square&logo=docker)](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/docker-compose.yml)
-[![Frontend Tests](https://img.shields.io/badge/Frontend%20Tests-65%20Passing-10b981?style=flat-square)](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/frontend)
-[![Zero-Cost Mode](https://img.shields.io/badge/Extraction-Keyless%20Deterministic%20Default-f59e0b?style=flat-square)](#3-extraction-modes--worker-in-the-loop-safeguard)
-[![License](https://img.shields.io/badge/License-MIT-64748b?style=flat-square)](LICENSE)
-
----
-
-## 1. Problem & Core Vision
-
-Over **1,000,000 ASHA workers** across India walk 5–10 kilometers daily delivering door-to-door maternal and child healthcare, but spend up to **3 hours every evening** manually transcribing field notes into physical ledgers and portals. Critical follow-up dates (ANC checkups, high-risk blood pressure tracking, immunization schedules) are buried across paper records, leading to delayed visits and administrative fatigue.
-
-**ASHA Saathi** transforms this burden into a **30-second mobile voice verification**:
-1. **Spoken Field Dictation:** Dictate in natural code-mixed Hinglish, Kannada, or Indian English, or tap fast preset scenarios.
-2. **Instant Structured Extraction:** Medical terminology (BP, ANC, PNC, IFA tablets, weight) is parsed into structured fields in real time.
-3. **Worker-in-the-Loop Audit:** Every value is displayed on an editable card. Workers can tap any measurement to correct it with instant read-back regeneration before committing.
-4. **Beneficiary Resolution:** Resolves existing beneficiary profiles or registers new ones with zero automatic merges.
-5. **Persistent History & Spoken Daily Briefings:** Saved records persist locally in SQLite; upcoming follow-ups are read aloud every morning using native device speech synthesis.
-
----
-
-## 2. Quick Start: Single-Port Docker Deployment
-
-The primary evaluation deployment runs frontend and backend from a single origin on port **3000** via Docker Compose.
-
-### Prerequisites
-- Docker Engine $\ge 24.0$ & Docker Compose v2
-
-### One-Command Startup
-From the repository root:
-```sh
-docker compose up --build -d
-```
-
-### Access Application
-- **Mobile Web App:** [http://localhost:3000](http://localhost:3000)
-- **Backend Health Check:** [http://localhost:3000/api/health](http://localhost:3000/api/health)
-- **Interactive OpenAPI Docs:** [http://localhost:3000/docs](http://localhost:3000/docs)
-
-```sh
-# Verify container status
-docker compose ps
-
-# Check backend health
-curl http://localhost:3000/api/health
-```
-
-### Zero-Key Default vs. Optional Groq AI Mode
-- **Keyless Deterministic Mode (Default):** Runs immediately **without any `.env` file or API key**. Uses deterministic regex and clinical token rules.
-- **Optional Groq LLM Acceleration:** To enable Groq-powered extraction, set environment variables in your shell or in a root `.env` file:
-  ```sh
-  AI_ENABLED=true
-  GROQ_API_KEY=your_groq_api_key_here
-  GROQ_MODEL=openai/gpt-oss-20b         # default
-  AI_TIMEOUT_SECONDS=8                  # default
-  ```
-
-### Stopping the Deployment
-```sh
-# Stop containers while preserving SQLite database volume
-docker compose down
-
-# Stop containers and wipe the persistent database volume
-docker compose down -v
-```
-
----
-
-## 3. Extraction Modes & Worker-in-the-Loop Safeguard
-
-ASHA Saathi is built on the non-negotiable principle that **AI never commits health records automatically**:
-
-| Feature | Keyless Deterministic Mode (Default) | Groq AI Assisted Mode (Optional) |
-| :--- | :--- | :--- |
-| **API Key Required** | ❌ None (zero cost, runs completely offline) | ✅ `GROQ_API_KEY` required |
-| **UI Badge** | `⚙️ Keyless Deterministic Mode (Fictional Data Only)` | `🤖 Groq AI Assisted (Third-Party LLM • Fictional Data Only)` |
-| **Parsing Logic** | Fast regex token harmonization & numeric boundaries | LLM-assisted zero-shot JSON extraction |
-| **Missing Fields** | Explicitly displayed as `"Not stated"` | Explicitly displayed as `"Not stated"` |
-| **Zero Hallucination** | Never invents or defaults BP, weight, or dates | Never invents or defaults BP, weight, or dates |
-| **Verification Gate** | **Mandatory worker review & confirmation checkbox** | **Mandatory worker review & confirmation checkbox** |
-
----
-
-## 4. Local Development & Testing
-
-If developing outside Docker:
-
-### Frontend (React 18 + Vite + Tailwind CSS)
-```sh
-# Install dependencies
-npm install --prefix frontend
-
-# Start Vite development server (http://localhost:5173)
-npm run dev --prefix frontend
-
-# Run automated frontend unit & acceptance tests (65 tests)
-npm test --prefix frontend
-
-# Build production bundle to frontend/dist/
-npm run build --prefix frontend
-```
-
-### Backend (FastAPI + SQLite + Uvicorn)
-```sh
-# Set up Python virtual environment
-python3 -m venv venv
-source venv/bin/activate
-pip install -r backend/requirements.txt
-
-# Run backend development server (http://localhost:8000)
-uvicorn app.main:app --app-dir backend --reload --port 8000 --no-access-log
-
-# Run backend unit tests
-pytest backend/
-```
-
-### Continuous integration
-
-GitHub Actions runs on pushes and pull requests. It caches pip and npm downloads using the backend requirements and frontend lockfile, then runs both test suites, the real-API frontend build, the OpenAPI snapshot check, and a keyless Docker smoke test. The smoke container uses temporary SQLite storage and has no outbound network access.
-
-Run `python check_openapi.py` from `backend/` to compare both snapshots against FastAPI. Run `python check_openapi.py --write` after an intentional API schema change to regenerate both files.
-
-### Environment Variables
-| Variable | Scope | Description | Default (Dev) | Default (Docker/Prod) |
-| :--- | :--- | :--- | :---: | :---: |
-| `VITE_API_BASE_URL` | Frontend | API root endpoint | `http://localhost:8000` | `""` (Same-origin relative base) |
-| `VITE_USE_MOCKS` | Frontend | Enable mock client standalone mode | `false` | `false` |
-| `AI_ENABLED` | Backend | Enable third-party LLM extraction | `false` | `false` |
-| `GROQ_API_KEY` | Backend | Groq Cloud API authentication key | `""` | `""` |
-| `DATABASE_PATH` | Backend | SQLite file path | `backend/asha_saathi.db` | `/data/asha_saathi.db` |
-
----
-
-## 5. Technology Architecture
+## Architecture
 
 ```mermaid
-flowchart TD
-    subgraph Client ["Client Browser (Mobile 375px+ Viewport)"]
-        A["Worker Voice Dictation (Web Speech API)"] --> B["Harmonizer & Preset Cards"]
-        B --> C["Tap-to-Edit Review Screen"]
-        C --> D["Spoken Confirmation & Daily Briefing (Web Audio / TTS)"]
-    end
-
-    subgraph Container ["Single-Port Docker Container (Port 3000)"]
-        E["FastAPI Gateway (Port 3000)"]
-        F["SPA Static File Server (frontend/dist)"]
-        G["Extraction Engine"]
-        H["SQLite Database (Volume: asha_saathi_data)"]
-        
-        E --> F
-        E --> G
-        E --> H
-    end
-
-    subgraph External ["Optional External Inference"]
-        I["Groq Cloud LLM (openai/gpt-oss-20b)"]
-    end
-
-    C -->|"POST /api/visits/extract"| E
-    C -->|"POST /api/visits (Confirmed)"| E
-    G -.->|"If AI_ENABLED=true"| I
+flowchart LR
+    B["React and Vite browser app"] -->|"Original transcript"| A["FastAPI"]
+    A --> D["Deterministic extraction"]
+    A -.->|"Optional transcript processing"| G["Groq"]
+    A -->|"Temporary extraction draft"| S["SQLite"]
+    B -->|"Confirmed corrections and draft ID"| A
+    A -->|"Atomic beneficiary, visit and follow-up save"| S
+    S -->|"History and briefing via API"| B
 ```
 
-### Key Technical Decisions
-1. **Single-Origin Deployment:** In production, FastAPI serves the compiled React SPA from `frontend/dist` and handles `/api/...` routes from port 3000, eliminating cross-origin CORS overhead.
-2. **SPA Deep-Link Routing:** FastAPI catches non-API paths and serves `index.html`, allowing full client-side HTML5 browser navigation without 404 errors on page refresh.
-3. **Session Draft Safety:** In-flight visit drafts are persisted to `sessionStorage`. If network connectivity drops or the page reloads, drafts remain intact and recoverable.
+- The browser provides speech recognition, text input, editable review, and spoken read-back. It keeps unsaved edits in session storage.
+- FastAPI validates extraction and save requests. The Docker image serves the compiled frontend and API on the same origin.
+- SQLite stores server-side drafts, beneficiaries, confirmed visits, and follow-ups. Extraction alone creates only a temporary draft.
 
----
+## Start with Docker
 
-## 6. Browser Speech Engine Compatibility
+Install Docker Engine or Docker Desktop with Compose v2. From the repository root, use a shell with `AI_ENABLED` unset or set to `false` for a keyless run. A clean checkout needs no environment file.
 
-ASHA Saathi relies on standard W3C browser APIs (**Web Speech API** for recognition and **SpeechSynthesis API** for read-back text-to-speech):
+```sh
+docker compose config --quiet
+docker compose up --build -d --wait
+docker compose ps
+curl --fail http://127.0.0.1:3000/api/health
+```
 
-| Platform / Browser | Speech Recognition (Mic Input) | Speech Synthesis (TTS Readout) | Behavior & Fallback |
-| :--- | :---: | :---: | :--- |
-| **Google Chrome (Android / Desktop)** | ✅ Full Native | ✅ Full Native | Primary target; full Hindi (`hi-IN`), Kannada (`kn-IN`), and Indian English (`en-IN`). |
-| **Microsoft Edge** | ✅ Full Native | ✅ Full Native | High-fidelity natural voice output. |
-| **Apple Safari (iOS / macOS)** | ✅ Supported | ✅ Supported | Requires explicit per-visit microphone authorization. |
-| **Brave Browser** | ⚠️ Fallback Active | ✅ Supported | Brave Shields blocks cloud speech endpoints by default; one-touch preset cards and typed inputs activate automatically. |
-| **Mozilla Firefox** | ⚠️ Fallback Active | ✅ Supported | Firefox lacks native Web Speech recognition; preset buttons and keyboard input provide 100% flow coverage. |
+Open [the app](http://127.0.0.1:3000) or [interactive API docs](http://127.0.0.1:3000/docs). The health response includes `"status":"healthy"` and `"database":"connected"`. On Windows PowerShell, use `curl.exe` for these curl commands.
 
-> **Note on Microphone Indicator:** The visual sound level meter indicates microphone sound activity only; it does not perform speech recognition or transcription. Speech recognition depends on your browser, device, and network. Workers can always type or paste the transcript directly.
+| Command | Effect |
+| --- | --- |
+| `docker compose logs --tail=100 app` | Show recent application logs. |
+| `docker compose stop` and `docker compose start` | Pause and restart the existing container. |
+| `docker compose down` | Remove the containers and preserve the named volume. |
+| `docker compose up -d --wait` | Start again with the same project and volume. |
+| `docker compose down -v` | Permanently delete the Compose project's stored SQLite data. Use only for an intentional demo reset. |
 
----
+Compose uses the `asha_saathi_data` volume mounted at `/data`. The database is `/data/asha_saathi.db`. A different Compose project name gets a separate volume. Outside Docker the default is `backend/data/asha_saathi.db`. To use a different directory, set `DATA_DIR`. A relative `DATA_DIR` resolves from `backend/`.
 
-## 7. Submission Deliverables & Documentation Index
+## Develop locally
 
-All supporting project documentation, scripts, and evaluation checklists are located in the [`Docs/`](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs) directory:
+Use Python 3.12 and Node.js 22 to match CI and Docker. In a backend terminal:
 
-| Document | Purpose |
-| :--- | :--- |
-| [**Docs/DEMO_SCRIPT.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/DEMO_SCRIPT.md) | Exactly 3-minute timed video script with narration, weight correction (`54` $\rightarrow$ `56 kg`), spoken briefing, and fallback steps. |
-| [**Docs/DOCKER_CHECK.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/DOCKER_CHECK.md) | 23-step verification checklist for clean clone, zero-key boot, port 3000, and persistence. |
-| [**Docs/PITCH_DECK.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/PITCH_DECK.md) | Complete 6-slide presentation copy with selectable text, verified NHM statistics, and speaker notes. |
-| [**Docs/PITCH_DECK.html**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/PITCH_DECK.html) | Ready-to-print 16:9 HTML slide generator (open in browser $\rightarrow$ `Cmd+P` $\rightarrow$ Save as PDF). |
-| [**Docs/RECORDING_CHECKLIST.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/RECORDING_CHECKLIST.md) | Step-by-step video recording guide, timing ($\le$ 3:00) check, and YouTube visibility settings. |
-| [**Docs/REPO_CHECK.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/REPO_CHECK.md) | Repository hygiene audit, 0-secrets verification, and code volume (~6,918 lines of frontend code). |
-| [**Docs/SUBMISSION_CHECKLIST.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/SUBMISSION_CHECKLIST.md) | 20-point pre-submission sign-off checklist for Person 1 and Person 2. |
-| [**Docs/FINAL_CHECK.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/FINAL_CHECK.md) | Comprehensive 30-minute end-to-end and extraction safety checklist on Docker port 3000. |
-| [**Docs/DAY2_CHECK.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/DAY2_CHECK.md) | Integration test scenarios across code-mixed transcripts and edge cases. |
+```sh
+cd backend
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload --no-access-log
+```
 
----
+On Windows PowerShell, from `backend/` use `py -3.12 -m venv .venv` to create the environment. If Python 3.12 is already on PATH, `python -m venv .venv` also works. Run the two install/start commands with `./.venv/Scripts/python.exe` in place of `python`.
 
-## 8. Honest Boundaries & Ethical Guardrails
+In a separate frontend terminal, create `frontend/.env.local` with the following settings for real backend requests:
 
-1. **Synthetic / Fictional Data Only:** All demonstration data, beneficiary records, and test transcripts use completely fictional names and synthetic measurements. Real patient data is strictly prohibited.
-2. **Code-Mixed Acoustic Limits:** Native browser speech recognition operates single-language acoustic models (`hi-IN`, `kn-IN`, or `en-IN`). Multilingual code-mixing is supported through client-side term harmonization and quick preset inputs, never claimed as full multilingual speech decoding.
-3. **Strict Non-Clinical Boundary:** ASHA Saathi is a clerical record-keeping companion. It **never** provides medical diagnoses, triage risk grading, or drug prescription suggestions.
-4. **Zero Government Portal Integration:** This prototype does not connect to Ayushman Bharat Digital Mission (ABDM), RCH, or state registries. Integration is reserved for validated post-pilot roadmaps.
-5. **No Hallucinated Claims:** All operational metrics and clerical time savings reflect qualitative user-centered design targets to be validated during supervised Primary Healthcare Center (PHC) field pilots.
-6. **Data Handling:** The browser stores draft edits in session storage. The API stores extraction drafts and confirmed visits in SQLite. Clearing a browser draft does not remove the server copy. Groq mode sends the transcript to Groq, and browser speech recognition may use a browser-managed service. Use fictional data throughout.
-7. **Local Demo Deployment:** The app has no production authentication or authorization. Anyone who can reach the API can read or modify records. Docker Compose binds to `127.0.0.1:3000` by default. Keep it on loopback and use fictional data only. Draft IDs and CORS do not provide access control. Keep Groq credentials in the backend runtime environment or an ignored local `.env` file. Docker administrators can inspect container environment variables.
+```dotenv
+VITE_API_BASE_URL=http://127.0.0.1:8000
+VITE_USE_MOCKS=false
+VITE_USE_MOCK_API=false
+```
 
----
+```sh
+cd frontend
+npm ci
+npm run dev -- --host 127.0.0.1
+```
 
-## 9. Team & Module Division
+Open [the Vite app](http://127.0.0.1:5173). The backend allows the two local development origins on port 5173 by default. Without a flag set to `false`, the frontend uses in-memory mocks. The Docker image sets both flags to `false` and uses a same-origin API URL. See [frontend development notes](Docs/README_FRONTEND.md) for production build settings.
 
-- **Person 1 (Frontend & UX Lead):** React 18, Vite, Tailwind CSS, Web Speech API integration, responsive 375px mobile UI, client-side draft persistence, unit tests, and pitch deck documentation.
-- **Person 2 (Backend & Systems Lead):** Python, FastAPI, SQLite schema, deterministic and Groq LLM extraction engines, Docker multi-stage containerization, and Compose orchestration.
+## Extraction, evidence, and saves
+
+Deterministic extraction is the default backend mode. It uses supported phrases and explicit numeric formats in English, Hindi, Kannada, and selected code-mixed input. An unclear measurement can be withheld and flagged for clarification. Supported relative follow-up dates use the supplied visit date or the current date in `Asia/Kolkata` when it is omitted.
+
+- `field_status` reports `stated`, `uncertain`, or `missing` by canonical field path.
+- `field_evidence` contains verbatim supporting transcript excerpts when available. `field_sources` identifies the extractor for each evidenced value.
+- `extraction_source` identifies the overall result as `deterministic` or `groq`. A Groq result can retain fields supplied by the deterministic extractor. The UI shows source labels with their evidence. The response carries no confidence scores.
+- A confirmed save uses the original transcript, draft ID, and corrected fields. Server-tracked clarification blockers survive changes to the client's blocker list. The server rejects expired drafts and repeat submissions of a consumed draft. Beneficiary, visit, follow-up, and draft-consumption writes share one transaction.
+
+Drafts expire after 30 minutes by default. The backend reads `EXTRACTION_DRAFT_TTL_SECONDS` directly from its environment and accepts values from 60 to 86,400. Compose defaults to `REQUIRE_EXTRACTION_DRAFT=true`. Direct backend runs default to `false` for legacy compatibility. Saves without a draft ID in legacy mode bypass server-tracked extraction blockers and replay protection. See the [API contract](backend/API_CONTRACT.md).
+
+### Optional Groq
+
+For Docker, put these settings in an ignored root `.env` or export them in the shell that invokes Compose. For direct backend development, use the shell environment or an ignored `backend/.env` based on [the example](backend/.env.example). Shell values take precedence over the local file.
+
+```dotenv
+AI_ENABLED=true
+GROQ_API_KEY=<your key>
+GROQ_MODEL=openai/gpt-oss-20b
+AI_TIMEOUT_SECONDS=8
+```
+
+Restart the development backend or run `docker compose up -d --force-recreate app` after changing runtime settings. Groq receives the transcript, so use fictional data only. Missing keys, provider failures, and unsupported evidence trigger deterministic fallback. Keep the key in the backend runtime and out of Vite settings, Git, and build arguments.
+
+## Tests and benchmark
+
+The local verification run passed **89 backend tests and 69 frontend tests**. From the indicated directories:
+
+| Directory | Command |
+| --- | --- |
+| `backend/`, in its Python environment | `python -m unittest discover -s tests` |
+| `backend/` | `python check_openapi.py` |
+| `backend/`, after an intentional schema change | `python check_openapi.py --write` |
+| `backend/`, deterministic benchmark | `python -m evaluation.run` |
+| `frontend/` | `npm test` |
+| `frontend/`, with real-API Vite settings | `npm run build` |
+
+[GitHub Actions](.github/workflows/ci.yml) runs both suites, the production build, the OpenAPI checks, and a keyless Docker smoke test on pushes and pull requests. CI caches pip and npm downloads. The smoke container uses disposable SQLite storage and cannot reach external providers.
+
+The synthetic benchmark contains 40 manually labeled transcripts, eight each in English, Hindi, Kannada, Hinglish, and Kanglish.
+
+| Deterministic metric | Baseline | After fixes |
+| --- | ---: | ---: |
+| Exact field slots, including blanks | 466/480 (97.1%) | 480/480 (100%) |
+| Correct stated fields | 83/97 (85.6%) | 97/97 (100%) |
+| Service false-positive rate | 1/264 (0.4%) | 0/264 (0%) |
+| Exact follow-up date sets | 38/40 (95%) | 40/40 (100%) |
+
+**The after-fix scores are benchmark-tuned.** The team used failures from those same 40 transcripts to improve the extractor and then reran the same cases. Performance on unseen data, live speech, and clinical workflows remains unmeasured. In the historical Groq-enabled run, only 7 of 40 provider responses were accepted and 33 fell back. Its aggregate scores matched that run's deterministic baseline. The [benchmark guide and reports](backend/evaluation/README.md) explain the scoring and fallbacks.
+
+## Security and limitations
+
+- Anyone who can reach the API can access or modify records. Keep the demo on loopback. Compose binds to `127.0.0.1` by default. `ASHA_BIND_HOST` is an explicit deployment override. CORS and draft IDs serve browser and save-integrity purposes respectively.
+- The Docker app runs as a non-root user with a read-only root filesystem, dropped capabilities, and privilege escalation disabled. The backend limits API bodies to 256 KiB, omits raw request values from validation errors, and suppresses sensitive Groq debug logging. Docker disables access logs. Docker administrators can inspect container environment variables.
+- Clearing a browser draft leaves server-side data subject to its own lifecycle. Expired server drafts are cleaned up on later extraction requests. Confirmed visits retain the transcript in SQLite. A successful draft save clears its temporary payload and keeps a replay marker for seven days.
+- Speech recognition and voice availability depend on the browser, device, language setting, and network. The browser may use its own speech service. The sound meter shows microphone activity. Typing and pasting remain available.
+- Phrase coverage, date parsing, and same-script name suggestions are limited. Some server clarification fields have no corresponding inline editor. If blocked, correct the source description and re-extract. Review all values before confirming.
+- The prototype supports clerical recording and follow-up tracking. Offline synchronization, production identity and role-based access, operational audit trails, retention and backup workflows, health-registry integration, and independent clinical and security validation are deferred.
+
+## Troubleshooting
+
+| Symptom | Check or recovery |
+| --- | --- |
+| Docker will not start | Check `docker compose ps` and `docker compose logs --tail=100 app`. Verify the engine is running and port 3000 is available. |
+| Local UI shows mock data or cannot reach the server | Check both Vite mock flags and the API URL, then restart Vite. First open `/api/health` on port 8000. |
+| Groq is enabled but the result is deterministic | Check backend runtime settings and sanitized fallback reason codes. Restart or recreate the service after changing settings. |
+| Save returns `draft_expired` or `unknown_draft` | Re-extract and review using a fresh draft. If a previous save timed out, check history before starting again. |
+| Save returns `draft_consumed` | Refresh beneficiary history to verify the completed save. |
+| Save reports `unresolved_clarification` | Correct the listed fields. For a blood pressure conflict, enter a complete reading. |
+| Extraction returns HTTP 413 | Shorten the transcript or request body and submit again. |
+
+See the [Docker runbook](Docs/DOCKER_CHECK.md), [manual verification checklist](Docs/FINAL_CHECK.md), and [frontend/API integration notes](backend/CONTRACT_ALIGNMENT.md). The pitch, recording, submission, and prompt documents under `Docs/` are project artifacts. Use the runbooks above for current operational instructions.

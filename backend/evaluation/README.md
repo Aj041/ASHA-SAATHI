@@ -3,7 +3,7 @@
 Run from the backend directory with the backend Python environment installed.
 
 ```powershell
-python -m evaluation.run --output evaluation/RESULTS_AFTER.md
+python -m evaluation.run
 python -m evaluation.run --groq --groq-interval 8
 ```
 
@@ -15,5 +15,5 @@ The runner scores all 12 supported scalar fields per case, including blanks. It 
 
 The Groq-enabled row includes deterministic fallbacks, as production does. The paired subset compares deterministic and Groq-enabled results on cases whose provider output was accepted. The subset is selected by the pipeline and may be easier than the full benchmark.
 
-See [RESULTS.md](RESULTS.md) for the preserved baseline and live Groq run, and [RESULTS_AFTER.md](RESULTS_AFTER.md) for the deterministic rerun against the same labels.
+See [RESULTS.md](RESULTS.md) for the preserved baseline and historical live Groq run, and [RESULTS_AFTER.md](RESULTS_AFTER.md) for the deterministic rerun against the same labels. The after-fix scores are benchmark-tuned because those cases guided parser changes. No unseen-data, real audio, or clinical evaluation is represented by these scores. Use `--output` with a new filename to save a new run while preserving the published reports.
 
