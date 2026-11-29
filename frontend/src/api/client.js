@@ -109,7 +109,7 @@ async function request(endpoint, options = {}) {
     }
     // Genuine network failure (backend down, CORS, offline)
     throw new ApiError(
-      `Service unavailable. Unable to connect to backend at ${BASE_URL}.`,
+      `Service unavailable. Visit is not saved. Offline mode is not available. Please verify backend connection at ${BASE_URL}.`,
       0,
       true
     );

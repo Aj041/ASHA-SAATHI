@@ -83,7 +83,7 @@ export default function VoiceTestScreen() {
         </div>
         <p className="text-[11px] text-indigo-900 leading-relaxed">
           ASHA workers frequently mix Hindi/Kannada with English mid-sentence (e.g. <em>&quot;Sunita Devi ka ANC visit kiya, BP 120/80 normal tha, IFA tablets diya&quot;</em>).
-          Our engine recognizes code-mixed phrases and standardizes healthcare terminology.
+          Native browser speech models do not decode code-mixed speech directly; Hinglish and Kanglish are supported via client-side term harmonization, typed input, or preset scenarios.
         </p>
 
         {/* Quick Presets for realistic field dictations */}

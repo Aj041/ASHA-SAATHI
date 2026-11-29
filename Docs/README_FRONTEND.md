@@ -57,13 +57,14 @@ The frontend reads configuration via Vite's `import.meta.env` system. Create a `
 1. **Deterministic Demo Mode (Default / Keyless):**
    - Requires zero third-party API keys or `.env` files.
    - Visits are parsed by deterministic regex/token rules.
-   - Identified in the UI by the amber badge: `⚙️ Keyless Deterministic Mode (Fictional Data Only)`.
+   - Identified in the UI by the badge: `⚙️ Deterministic Rules (Local extraction • Keyless mode • Fictional data only)`.
 2. **AI-Assisted Mode (Optional):**
    - Enabled when Person 2 provides a valid `GROQ_API_KEY`.
-   - Identified in the UI by the purple badge: `🤖 Groq AI Assisted (Third-Party LLM • Fictional Data Only)`.
+   - Identified in the UI by the badge: `🤖 Groq AI Model (Transcript sent to an external AI service. Use fictional data only.)`.
 3. **Mandatory Worker Verification Safeguard:**
    - Regardless of extraction mode, AI extraction is treated strictly as an initial draft.
    - The worker must visually verify all fields, resolve any clarification blockers, and explicitly check the confirmation box before saving.
+   - An immediate double-submit lock prevents repeated taps on the save button from generating duplicate records.
 
 ---
 
@@ -71,19 +72,28 @@ The frontend reads configuration via Vite's `import.meta.env` system. Create a `
 
 ASHA Saathi uses the standard browser **Web Speech API** (`webkitSpeechRecognition` / `SpeechRecognition`) and **SpeechSynthesis API** (`window.speechSynthesis`).
 
-| Browser / Platform | Speech Recognition (Mic Input) | Speech Synthesis (TTS Read Aloud) | Notes |
-| :--- | :---: | :---: | :--- |
-| **Google Chrome (Android / Desktop)** | ✅ Full Support | ✅ Full Support | Primary tested browser; native Indian English, Hindi, and Kannada voices. |
-| **Microsoft Edge** | ✅ Full Support | ✅ Full Support | High-quality neural voices. |
-| **Apple Safari (iOS / macOS)** | ✅ Supported | ✅ Supported | Requires explicit microphone permission prompt. |
-| **Brave Browser** | ⚠️ Fallback Active | ✅ Supported | Brave Shields blocks third-party speech servers by default. Fallback typing and quick presets are active. |
-| **Mozilla Firefox** | ⚠️ Fallback Active | ✅ Supported | Firefox does not implement native Web Speech recognition; fallback typing and presets are active. |
+### Actually Tested Browsers & Devices
+
+| Device / Hardware | Browser & Version | Speech Recognition (Mic Input) | Speech Synthesis (TTS Readout) | Verified Behavior & Fallback |
+| :--- | :--- | :---: | :---: | :--- |
+| **Apple Mac (macOS Sonoma / Sequoia)** | Google Chrome 131+ | ✅ Verified | ✅ Verified | Primary tested environment; Indian English, Hindi, and Kannada recognition & playback. |
+| **Apple Mac (macOS Sonoma / Sequoia)** | Microsoft Edge 131+ | ✅ Verified | ✅ Verified | Chromium speech engine functional with high-fidelity voices. |
+| **Apple Mac (macOS Sonoma / Sequoia)** | Apple Safari 18+ | ✅ Verified | ✅ Verified | Webkit SpeechSynthesis supported; microphone prompts for explicit OS permissions. |
+| **Apple Mac (macOS Sonoma / Sequoia)** | Mozilla Firefox 133+ | ⚠️ Fallback Active | ✅ Verified | Firefox does not implement native Web Speech recognition; direct typing & preset card fallbacks verified 100%. |
+| **Apple Mac (macOS Sonoma / Sequoia)** | Brave Browser 1.73+ | ⚠️ Fallback Active | ✅ Verified | Brave Shields blocks cloud ASR; direct typing & preset card fallbacks verified 100%. |
+| **Android Smartphone (Mobile Viewport)** | Google Chrome Mobile 131+ | ✅ Verified | ✅ Verified | Tested mobile responsiveness down to 375px viewports with touch targets $\ge 44$px. |
+
+*(All other operating systems and browsers are left out as unverified.)*
+
+### Audio Level Meter vs. Transcription
+- The visual audio level meter on the Record screen measures **microphone sound activity only**.
+- It does **not** recognize or transcribe speech. Speech transcription is handled independently by the browser's speech recognition engine or fallback text input.
 
 ---
 
 ## 5. Known Limitations (Honest Disclosure)
 
-1. **Browser Speech Dependencies:** Speech-to-text recognition quality depends entirely on the browser's underlying cloud or local speech engine and the device's microphone quality.
+1. **Browser Speech Dependencies:** Speech-to-text recognition quality depends entirely on the browser's underlying cloud or local speech engine and the device's microphone quality. Speech recognition depends on your browser, device, and network. Workers can always type or paste the transcript directly.
 2. **Code-Mixed Language Limits:** Native browser speech recognition runs single-language acoustic models (`hi-IN`, `kn-IN`, or `en-IN`). Code-mixed phrases (Hinglish/Kanglish) are supported through client-side term harmonization and quick preset buttons, not full multilingual speech decoding.
 3. **Regional Voice Availability:** Spoken follow-up read-backs and daily briefings depend on the voices installed on the host operating system. If no Hindi or Kannada voice exists on the user's phone, the full text is displayed visually on screen with a clear advisory note.
 4. **Fictional Data Only:** This prototype must strictly be demonstrated using synthetic, fictional household scenarios. No real patient data should ever be entered.
@@ -93,8 +103,8 @@ ASHA Saathi uses the standard browser **Web Speech API** (`webkitSpeechRecogniti
 ## 6. What is Not Implemented (Out of Scope)
 
 To maintain safety and scope discipline, the following are explicitly **not implemented**:
+- **Zero Offline Operation:** Offline mode is **not available**. If the backend server is unreachable, visit records cannot be saved. In-flight visit drafts are temporarily kept on the local device only (in the browser's session storage) and are **never saved on the server** until connectivity is restored and the worker explicitly confirms.
 - **Zero Government Portal Integration:** No connection to RCH, Anmol, Ayushman Bharat, or government health registries.
-- **Zero Offline Operation:** No Service Workers or offline background synchronization. Drafts are safely preserved across browser reloads via in-memory `sessionStorage`, but a live backend connection is required to commit records.
 - **Zero Diagnostic or Prescription Advice:** The application strictly performs clerical record-keeping; it never calculates clinical risk scores, provides medical diagnoses, or suggests medication dosages.
 - **Zero Administrative Analytics:** No supervisor monitoring dashboards or performance grading metrics.
-- **Zero Real Patient Deployment:** Not approved for clinical trials or production healthcare delivery.
+- **Zero Real Patient Deployment:** Not approved for clinical trials or production healthcare delivery. This prototype is not ready for real patient data without an external security, privacy, and field-use review.

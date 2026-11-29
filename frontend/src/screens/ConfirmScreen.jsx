@@ -362,6 +362,9 @@ export default function ConfirmScreen() {
 
   // 9. Confirm & Save Record Action
   const handleConfirmAndSave = async () => {
+    // Immediate double-submit guard (Prompt 5.2 & 5.3)
+    if (dataState === 'saving') return;
+
     cancelSpeech();
 
     // Guard 1: Beneficiary name required
@@ -521,11 +524,11 @@ export default function ConfirmScreen() {
             <h2 className="text-lg font-bold text-slate-900">{t('confirm_title')}</h2>
             {extractionMode === 'ai' || (!isDemoMode && extractionMode !== 'demo') ? (
               <span className="text-[10px] bg-purple-100 text-purple-900 border border-purple-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
-                🤖 Groq AI Assisted (Third-Party LLM • Fictional Data Only)
+                🤖 Groq AI Model (Transcript sent to an external AI service. Use fictional data only.)
               </span>
             ) : (
               <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
-                ⚙️ Keyless Deterministic Mode (Fictional Data Only)
+                ⚙️ Deterministic Rules (Local extraction • Keyless mode • Fictional data only)
               </span>
             )}
           </div>
@@ -1092,12 +1095,12 @@ export default function ConfirmScreen() {
             </p>
           </div>
 
-          {/* 9b. Save Failure Card with Preserved Draft (Prompt 2.5, Prompt 3.3) */}
+          {/* 9b. Save Failure Card with Preserved Draft (Prompt 2.5, Prompt 3.3, Prompt 5.3) */}
           {dataState === 'failed-to-save' && (
             <div className="space-y-2 animate-fadeIn">
               <ErrorMessage
-                title="Save Failed (State: failed-to-save)"
-                message={saveError || 'Connection to health record backend failed.'}
+                title="Visit Not Saved (State: failed-to-save)"
+                message={saveError || 'Connection to health record backend failed. This visit is not saved and offline mode is not available.'}
                 onRetry={handleConfirmAndSave}
                 retryLabel="🔄 Retry Save"
                 isServerDown={
@@ -1107,6 +1110,14 @@ export default function ConfirmScreen() {
                    saveError.toLowerCase().includes('network'))
                 }
               />
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 space-y-1">
+                <p className="font-bold flex items-center gap-1.5">
+                  <span>💾</span> Draft Kept On This Device Only
+                </p>
+                <p className="text-[11px] text-amber-900 leading-relaxed">
+                  Your visit draft is kept on this device only, in this browser session. It is not saved on the server. The visit is not saved and offline mode is not available.
+                </p>
+              </div>
               <div className="flex justify-end">
                 <button
                   type="button"

@@ -178,6 +178,8 @@ ASHA Saathi relies on standard W3C browser APIs (**Web Speech API** for recognit
 | **Brave Browser** | ⚠️ Fallback Active | ✅ Supported | Brave Shields blocks cloud speech endpoints by default; one-touch preset cards and typed inputs activate automatically. |
 | **Mozilla Firefox** | ⚠️ Fallback Active | ✅ Supported | Firefox lacks native Web Speech recognition; preset buttons and keyboard input provide 100% flow coverage. |
 
+> **Note on Microphone Indicator:** The visual sound level meter indicates microphone sound activity only; it does not perform speech recognition or transcription. Speech recognition depends on your browser, device, and network. Workers can always type or paste the transcript directly.
+
 ---
 
 ## 7. Submission Deliverables & Documentation Index
@@ -204,6 +206,7 @@ All supporting project documentation, scripts, and evaluation checklists are loc
 3. **Strict Non-Clinical Boundary:** ASHA Saathi is a clerical record-keeping companion. It **never** provides medical diagnoses, triage risk grading, or drug prescription suggestions.
 4. **Zero Government Portal Integration:** This prototype does not connect to Ayushman Bharat Digital Mission (ABDM), RCH, or state registries. Integration is reserved for validated post-pilot roadmaps.
 5. **No Hallucinated Claims:** All operational metrics and clerical time savings reflect qualitative user-centered design targets to be validated during supervised Primary Healthcare Center (PHC) field pilots.
+6. **Zero Offline Operation & Patient Safety:** Offline mode is not available; visit records are not saved if the server is unreachable. In-flight drafts remain strictly on the local device (in session storage) and are never saved on the server. The prototype is not approved for clinical use or ready for real patient data without an external security, privacy, and field-use review.
 
 ---
 
