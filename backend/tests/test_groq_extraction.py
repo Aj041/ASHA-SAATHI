@@ -29,11 +29,15 @@ class GroqExtractionTests(unittest.TestCase):
         }, ensure_ascii=False)
         with patch.object(groq_extraction_service, "_request_json", return_value=raw):
             result = extraction_service.extract_visit(VisitExtractionRequest(
-                transcript="लाभार्थी का नाम मीरा है", language="hi-IN",
+                transcript="लाभार्थी का नाम मीरा है, उम्र २४", language="hi-IN",
             ), today=date(2026, 11, 28))
         self.assertEqual(result.mode, "ai")
         self.assertFalse(result.is_demo_mode)
         self.assertEqual(result.extracted_data.beneficiary_name, "मीरा")
+        self.assertEqual(result.extraction_source, "groq")
+        self.assertEqual(result.field_sources["beneficiary_name"], "groq")
+        self.assertEqual(result.field_sources["age"], "deterministic")
+        self.assertEqual(result.field_evidence["beneficiary_name"], "लाभार्थी का नाम मीरा है")
         self.assertEqual(result.field_status["beneficiary_name"].value, "stated")
         self.assertNotIn("beneficiary_name", result.missing_fields)
 
@@ -177,6 +181,53 @@ class GroqExtractionTests(unittest.TestCase):
         self.assertEqual(result.mode, "demo")
         self.assertNotIn("vaccination", result.extracted_data.services)
         self.assertEqual(result.extracted_data.observations["vaccination_status"], "not_given")
+
+    def test_ai_evidence_cannot_omit_service_qualifiers(self):
+        for clause in ("vaccination given tomorrow", "no vaccination given", "vaccination given?"):
+            with self.subTest(clause=clause), patch.object(
+                groq_extraction_service, "_request_json", return_value=json.dumps({
+                    "services": ["vaccination"],
+                    "evidence": {"services.vaccination": "vaccination given"},
+                }),
+            ):
+                result = extraction_service.extract_visit(VisitExtractionRequest(transcript=f"Anita, {clause}"))
+                self.assertEqual(result.extraction_source, "deterministic")
+                self.assertNotIn("vaccination", result.extracted_data.services)
+                self.assertNotIn("services.vaccination", result.field_evidence)
+
+    def test_ai_cannot_use_unrelated_numbers_or_reword_transcript_evidence(self):
+        for transcript, candidate in (
+            ("Anita, age 26 and 27 visits", {"age": 27, "evidence": {"age": "age 26 and 27 visits"}}),
+            ("Anita, age 26", {"age": 26, "evidence": {"age": "Age 26"}}),
+            ("Anita, temperature 98 Fahrenheit and 37 visits Celsius", {
+                "temperature_celsius": 37,
+                "evidence": {"observations.temperature_celsius": "temperature 98 Fahrenheit and 37 visits Celsius"},
+            }),
+            ("Anita, BP 120/80", {
+                "systolic_bp": 120,
+                "evidence": {"observations.systolic_bp": "BP 120/80"},
+            }),
+        ):
+            with self.subTest(transcript=transcript), patch.object(
+                groq_extraction_service, "_request_json", return_value=json.dumps(candidate),
+            ):
+                result = extraction_service.extract_visit(VisitExtractionRequest(transcript=transcript))
+                self.assertEqual(result.extraction_source, "deterministic")
+
+    def test_ai_cannot_invent_a_bp_conflict(self):
+        candidate = {
+            "conflicts": [{
+                "field": "observations.blood_pressure",
+                "values": ["120/80", "130/85"],
+                "evidence": ["BP 120/80", "age 30"],
+            }],
+        }
+        with patch.object(groq_extraction_service, "_request_json", return_value=json.dumps(candidate)):
+            result = extraction_service.extract_visit(VisitExtractionRequest(transcript="Anita, BP 120/80, age 30"))
+        self.assertEqual(result.mode, "demo")
+        self.assertNotIn("observations.blood_pressure", result.missing_fields)
+        self.assertEqual(result.field_evidence["observations.systolic_bp"], "BP 120/80")
+
 
     def test_official_sdk_call_uses_configured_model_and_timeout(self):
         completion = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{}'))])

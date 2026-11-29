@@ -592,6 +592,33 @@
             ],
             "title": "Mode"
           },
+          "field_evidence": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object",
+            "title": "Field Evidence"
+          },
+          "field_sources": {
+            "additionalProperties": {
+              "type": "string",
+              "enum": [
+                "deterministic",
+                "groq"
+              ]
+            },
+            "type": "object",
+            "title": "Field Sources"
+          },
+          "extraction_source": {
+            "type": "string",
+            "enum": [
+              "deterministic",
+              "groq"
+            ],
+            "title": "Extraction Source",
+            "default": "deterministic"
+          },
           "is_demo_mode": {
             "type": "boolean",
             "title": "Is Demo Mode",

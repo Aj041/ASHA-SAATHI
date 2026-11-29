@@ -1,4 +1,4 @@
-﻿"""Keyless, rule-based transcript extraction for explicitly stated visit details."""
+"""Keyless, rule-based transcript extraction for explicitly stated visit details."""
 
 from datetime import date, datetime, timedelta
 import logging
@@ -19,7 +19,6 @@ from app.services.normalization_service import normalize_transcript, number_valu
 
 
 _INDIA = ZoneInfo("Asia/Kolkata")
-_WORD_NUMBER = r"[\w]+(?:[\s-]+[\w]+){0,2}"
 _NORMALIZED_NUMBER = r"\d+(?:[ -]\d+)?"
 _LOGGER = logging.getLogger(__name__)
 
@@ -42,7 +41,11 @@ def _unicode_name(raw: str) -> str | None:
     candidate = " ".join(tokens)
     generic_prefixes = (
         "a pregnant", "pregnant", "newborn", "new born", "postpartum", "child", "woman", "baby",
-        "blood pressure", "bp", "रक्तचाप", "रक्तदाब", "ರಕ್ತದ ಒತ್ತಡ", "ನವಜಾತ", "ಮಗು",
+        "weight", "temperature", "vaccin", "immuni", "counsell", "home visit",
+        "iron tablet", "folic acid", "ifa", "follow-up", "follow up", "next visit",
+        "next checkup", "age ", "village ", "beneficiary id", "blood pressure", "bp",
+        "रक्तचाप", "रक्तदाब", "ರಕ್ತದ ಒತ್ತಡ", "ನವಜಾತ", "ಮಗು",
+        "i ", "she ", "he ", "they ",
         "ಗರ್ಭಿಣಿ", "ಬच्चा", "बच्चा", "नवजात", "गर्भवती", "महिला",
     )
     if valid_tokens and not candidate.casefold().startswith(generic_prefixes):
@@ -55,7 +58,6 @@ def _name(raw: str) -> str | None:
     if unicode_candidate:
         return unicode_candidate
     text = normalize_transcript(raw)
-    generic = re.compile(r"^(?:a\s+)?(?:pregnant|new\s*-?\s*born|postpartum|child|woman|baby|ರಕ್ತದ|ನವಜಾತ|ಮಗು|ಗರ್ಭಿಣಿ|बच्चा|नवजात|गर्भवती|महिला)\b", re.I | re.UNICODE)
     patterns = [
         r"^\s*(?:baby\s+)?([\w'-]+(?:\s+[\w'-]+){0,2})\s*,",
         r"\b(?:name is|beneficiary is)\s+([\w'-]+(?:\s+[\w'-]+){0,2})",
@@ -64,42 +66,53 @@ def _name(raw: str) -> str | None:
         match = re.search(pattern, text, flags=re.IGNORECASE | re.UNICODE)
         if match:
             candidate = match.group(1).strip(" ,.;:")
-            if candidate.casefold() not in {"blood pressure", "bp", "रक्तचाप", "ರಕ್ತದ ಒತ್ತಡ"} and not generic.search(candidate):
+            if _unicode_name(candidate) is not None:
                 # Retain the user's spelling/case from the source transcript.
                 source_match = re.search(re.escape(candidate), raw, flags=re.IGNORECASE)
                 if source_match:
                     candidate = source_match.group(0)
                 return candidate
     # A name immediately before a supported descriptor can be spoken without a comma.
-    markers = r"\s+(?=(?:age\b|is pregnant\b|pregnant\b|newborn\b|ತಿಂಗಳು|गर्भवती|गर्भवती|ವಯಸ್ಸು))"
+    markers = r"\s+(?=(?:age\b|is pregnant\b|pregnant\b|newborn\b|ತಿಂಗಳು|गर्भवती|ವಯಸ್ಸು))"
     match = re.match(r"\s*([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*){0,2})" + markers, text, re.I)
     if match:
         candidate = match.group(1).strip()
-        if candidate.casefold() not in {"blood pressure", "blood", "weight", "temperature"}:
+        if _unicode_name(candidate) is not None and candidate.casefold() not in {"blood", "is", "she is"}:
             return candidate
     return None
 
 
 def _extract_age(text: str) -> tuple[int | None, bool]:
     patterns = [
-        rf"\bage\s*(?:is\s*)?({_WORD_NUMBER})\b",
-        rf"\b({_WORD_NUMBER})\s*[- ]year[- ]old\b",
-        rf"(?:उम्र|आयु)\s*({_WORD_NUMBER})",
-        rf"(?:ವಯಸ್ಸು|ವರ್ಷದ)\s*({_WORD_NUMBER})",
-        rf"({_WORD_NUMBER})\s*(?:ವರ್ಷದ|वर्ष की उम्र)",
+        r"(?:\bage\b|उम्र|आयु|ವಯಸ್ಸು|ವರ್ಷದ)\s*(?:is\s*|:\s*)?(-?\d+(?:\.\d+)?)",
+        r"(?<![\d.-])(-?\d+(?:\.\d+)?)\s*[- ]years?[- ]old\b",
+        r"(?<![\d.-])(-?\d+(?:\.\d+)?)\s*(?:ವರ್ಷದ|वर्ष की उम्र)",
     ]
+    values = set()
     for pattern in patterns:
-        match = re.search(pattern, text, re.I | re.UNICODE)
-        if match:
-            value = _number(match.group(1))
-            if isinstance(value, (int, float)) and float(value).is_integer():
-                return (int(value), False) if 0 <= value <= 120 else (None, True)
-            return None, True
-    return None, False
+        for match in re.finditer(pattern, text, re.I):
+            value = float(match.group(1))
+            if not value.is_integer() or not 0 <= value <= 120:
+                return None, True
+            values.add(int(value))
+    if len(values) > 1:
+        return None, True
+    if values:
+        return values.pop(), False
+    return None, bool(re.search(r"\bage\s+(?:is\s+)?\w|(?:उम्र|आयु|ವಯಸ್ಸು)\s*\w", text, re.I))
+
+
+_MEASUREMENTS = {
+    "weight_kg": (r"\bweight\b|ತೂಕ|वजन", r"kilograms?|kgs?|ಕಿಲೋಗ್ರಾಂ|ಕೆಜಿ|किलोग्राम्स?|किलो", 0.5, 300),
+    "temperature_celsius": (
+        r"\btemperature\b|ತಾಪಮಾನ|ಉಷ್ಣತೆ|तापमान|बुखार",
+        r"degrees?\s+celsius|celsius|°?c|ಸೆಲ್ಸಿಯಸ್|ಡಿಗ್ರಿ\s+c|डिग्री\s+सेल्सियस|सेल्सियस", 25, 45,
+    ),
+}
 
 
 def _extract_category(text: str) -> str | None:
-    if re.search(r"\b(pregnan\w*|गर्भवती|गर्भावस्था|ಗರ್ಭಿಣಿ|ಗರ್ಭಧಾರಣೆ)\b", text, re.I):
+    if re.search(r"\bpregnant\b|गर्भवती|ಗರ್ಭಿಣಿ", text, re.I):
         return "pregnant"
     if re.search(r"\b(new\s*-?\s*born|ನವಜಾತ|नवजात)\b", text, re.I):
         return "newborn"
@@ -134,134 +147,174 @@ def _extract_pregnancy(text: str) -> tuple[dict[str, int], list[str]]:
     followup_words = r"follow.?up|checkup|next\s+(?:visit|checkup)|ಮುಂದಿನ\s+(?:ಭೇಟಿ|ಪರಿಶೀಲನೆ)|अगली\s+(?:जांच|भेंट)"
 
     def is_gestation_phrase(match: re.Match) -> bool:
-        nearby = text[max(0, match.start() - 24):match.end() + 24]
+        start = text.rfind(",", 0, match.start()) + 1
+        end = text.find(",", match.end())
+        nearby = text[start:] if end == -1 else text[start:end]
+        if re.match(r"\s+(?:old|ago|after|since)\b", text[match.end():], re.I):
+            return False
         prefix = text[max(0, match.start() - 40):match.start()]
         is_pregnancy = re.search(pregnancy_words, nearby, re.I) is not None
         is_followup_interval = re.search(rf"(?:{followup_words})(?:\s+\w+){{0,3}}\s*$", prefix, re.I) is not None
         return is_pregnancy and not is_followup_interval
 
-    month_patterns = [
-        rf"({_WORD_NUMBER})\s*(?:months?|महिने|महीने|माह|ತಿಂಗಳು|ತಿಂಗಳ)(?:\s+(?:की|का|की|ಗರ್ಭಿಣಿ|गर्भवती|pregnant|ಆದ))?",
-        rf"(?:गर्भावस्था|ಗರ್ಭಧಾರಣೆ)\s*(?:का|की)?\s*({_WORD_NUMBER})\s*(?:महीने|ತಿಂಗಳು)",
-    ]
-    for pattern in month_patterns:
-        match = re.search(pattern, text, re.I | re.UNICODE)
-        if match:
-            if not is_gestation_phrase(match):
-                continue
-            value = _number(match.group(1))
-            if isinstance(value, (int, float)) and float(value).is_integer() and 1 <= value <= 10:
-                result["pregnancy_month"] = int(value)
-            else:
-                invalid.append("observations.pregnancy_month")
-            break
-    week_pattern = rf"({_WORD_NUMBER})\s*(?:weeks?|ವಾರಗಳು|ವಾರ|हफ्ते|सप्ताह)(?:\s+(?:pregnant|गर्भवती|ಗರ್ಭಿಣಿ))?"
-    match = re.search(week_pattern, text, re.I | re.UNICODE)
-    if match:
-        if is_gestation_phrase(match):
-            value = _number(match.group(1))
-            if isinstance(value, (int, float)) and float(value).is_integer() and 1 <= value <= 45:
-                result["pregnancy_weeks"] = int(value)
-            else:
-                invalid.append("observations.pregnancy_weeks")
+    for key, units, maximum in (
+        ("pregnancy_month", r"months?|महिने|महीने|माह|ತಿಂಗಳು|ತಿಂಗಳ", 10),
+        ("pregnancy_weeks", r"weeks?|ವಾರಗಳು|ವಾರ|हफ्ते|सप्ताह", 45),
+    ):
+        values = {
+            float(match.group(1))
+            for match in re.finditer(rf"(?<![\d.])(-?\d+(?:\.\d+)?)\s*(?:{units})(?!\w)", text, re.I)
+            if is_gestation_phrase(match)
+        }
+        if len(values) == 1 and all(value.is_integer() and 1 <= value <= maximum for value in values):
+            result[key] = int(values.pop())
+        elif values:
+            invalid.append(f"observations.{key}")
     return result, invalid
 
 
 def _extract_bp(text: str) -> tuple[dict[str, int] | None, list[str]]:
-    start = r"(?:\bblood\s*pressure\b|\bbp\b|रक्तचाप|बीपी|ರಕ್ತದ\s*ಒತ್ತಡ|ಬಿಪಿ)"
-    separator = r"(?:/|\bover\b|\bपर\b|ಮೇಲೆ|ಮತ್ತು)"
-    pattern = rf"{start}\s*(?:is\s*|ಅಂದರೆ\s*|है\s*)?({_WORD_NUMBER})\s*{separator}\s*({_WORD_NUMBER})"
-    readings = []
-    for match in re.finditer(pattern, text, re.I | re.UNICODE):
-        systolic, diastolic = _number(match.group(1)), _number(match.group(2))
-        if (isinstance(systolic, (int, float)) and isinstance(diastolic, (int, float))
-                and float(systolic).is_integer() and float(diastolic).is_integer()):
-            readings.append((int(systolic), int(diastolic)))
-    if not readings:
-        partial = rf"{start}\s*(?:is\s*|ಅಂದರೆ\s*|है\s*)?({_WORD_NUMBER})(?:\s*(?:/|\bover\b|\bपर\b|ಮೇಲೆ|ಮತ್ತು)\s*{_WORD_NUMBER})?"
-        partial_match = re.search(partial, text, re.I | re.UNICODE)
-        if partial_match and _number(partial_match.group(1)) is not None:
+    label = r"\bblood\s*pressure\b|\bbp\b|रक्तचाप|बीपी|ರಕ್ತದ\s*ಒತ್ತಡ|ಬಿಪಿ"
+    separator = r"/|\bover\b|\bपर\b|ಮೇಲೆ|ಮತ್ತು"
+    number = r"-?\d+(?:\.\d+)?(?!\d|\.\d)"
+    pattern = rf"(?:{label})\s*(?:is\s*|:\s*|ಅಂದರೆ\s*|है\s*)?({number})(?:\s*(?:{separator})\s*({number}))?"
+    repeat = re.compile(rf"\s*(?:,|\band\b|\bor\b|\bthen\b)\s*({number})\s*(?:{separator})\s*({number})")
+    readings = set()
+    for match in re.finditer(pattern, text, re.I):
+        if match.group(2) is None:
             return None, ["observations.blood_pressure"]
-        return None, []
-    if any(reading != readings[0] for reading in readings[1:]):
+        pairs = [match.groups()]
+        end = match.end()
+        while second := repeat.match(text, end):
+            pairs.append(second.groups())
+            end = second.end()
+        if re.match(r"\s*(?:/|[-–]|or\b|to\b)\s*\d", text[end:]):
+            return None, ["observations.blood_pressure"]
+        for pair in pairs:
+            systolic, diastolic = map(float, pair)
+            if not (systolic.is_integer() and diastolic.is_integer()
+                    and 50 <= systolic <= 300 and 30 <= diastolic <= 200 and systolic > diastolic):
+                return None, ["observations.blood_pressure"]
+            readings.add((int(systolic), int(diastolic)))
+    if len(readings) > 1:
         return None, ["observations.blood_pressure"]
-    systolic, diastolic = readings[0]
-    if not (50 <= systolic <= 300 and 30 <= diastolic <= 200 and systolic > diastolic):
-        return None, ["observations.blood_pressure"]
-    return {"systolic_bp": systolic, "diastolic_bp": diastolic}, []
+    if readings:
+        systolic, diastolic = readings.pop()
+        return {"systolic_bp": systolic, "diastolic_bp": diastolic}, []
+    return None, []
 
 
-def _extract_measurement(text: str, labels: str, unit: str, key: str,
-                         minimum: float, maximum: float, integer: bool = False
-                         ) -> tuple[float | int | None, bool]:
-    pattern = rf"(?:{labels})\s*(?:is\s*)?(\d+(?:\.\d+)?)\s*([\w°]+(?:\s+[\w°]+)?)?"
-    matches = list(re.finditer(pattern, text, re.I | re.UNICODE))
-    if not matches:
-        return None, False
-    values = []
-    missing_unit = False
-    accepted_units = {
-        "kg": {"kg", "kgs", "kilogram", "kilograms", "ಕಿಲೋಗ್ರಾಂ", "ಕೆಜಿ", "किलो", "किलोग्राम", "किलोग्राम्स"},
-        "c": {"c", "°c", "celsius", "degree celsius", "degrees celsius", "ಸೆಲ್ಸಿಯಸ್", "ಡಿಗ್ರಿ c", "सेल्सियस", "डिग्री सेल्सियस"},
-    }[unit]
-    for match in matches:
-        value = _number(match.group(1))
-        unit_value = (match.group(2) or "").casefold()
-        if unit_value not in accepted_units:
-            missing_unit = True
-            continue
-        if isinstance(value, (int, float)):
-            values.append(float(value))
-    if len(set(values)) > 1:
-        return None, True
-    if missing_unit:
-        return None, True
-    if not values:
-        return None, False
-    value = values[0]
-    if not minimum <= value <= maximum:
-        return None, True
-    if integer:
-        if not value.is_integer():
+def _extract_measurement(text: str, key: str) -> tuple[float | None, bool]:
+    labels, units, minimum, maximum = _MEASUREMENTS[key]
+    reading = rf"(-?\d+(?:\.\d+)?)\s*((?:{units})(?!\w))"
+    pattern = rf"(?:{labels})\s*(?:is\s*|:\s*)?(-?\d+(?:\.\d+)?)\s*((?:{units})(?!\w))?"
+    repeat = re.compile(rf"\s*(?:,|\band\b|\bor\b|\bthen\b)\s*{reading}", re.I)
+    values = set()
+    for match in re.finditer(pattern, text, re.I):
+        value = float(match.group(1))
+        if match.group(2) is None or not minimum <= value <= maximum:
             return None, True
-        return int(value), False
-    return value, False
+        if re.match(r"\s*(?:[-–]|\bto\b|\bor\b)\s*\d", text[match.end():], re.I):
+            return None, True
+        values.add(value)
+        end = match.end()
+        while second := repeat.match(text, end):
+            values.add(float(second.group(1)))
+            end = second.end()
+    if len(values) > 1:
+        return None, True
+    return (values.pop(), False) if values else (None, False)
 
 
-def _extract_services(text: str) -> tuple[list[str], dict[str, str], list[str]]:
-    services: list[str] = []
-    observations: dict[str, str] = {}
-    conflicts: list[str] = []
-    variants = {
-        "iron_tablets": r"(?:iron\s+tablets?|ಐರನ್\s+ಮಾತ್ರೆ|ಕಬ್ಬಿಣದ\s+ಮಾತ್ರೆ|आयरन\s+की\s+गोली|लौह\s+गोली)",
-        "folic_acid_tablets": r"(?:folic\s+acid\s+tablets?|folic\s+acid|ಫೋಲಿಕ್\s+ಆಸಿಡ್\s+ಮಾತ್ರೆ|फोलिक\s+एसिड\s+गोली)",
-        "vaccination": r"(?:vaccin\w*|immuni[sz]\w*|ಲಸಿಕೆ|टीका|टीकाकरण)",
-        "weight_measured": r"(?:weight\s+measured|weighed|ತೂಕ\s+ಅಳೆಯಲಾಗಿದೆ|वजन\s+मापा)",
-        "blood_pressure_measured": r"(?:blood\s+pressure\s+measured|bp\s+measured|ರಕ್ತದೊತ್ತಡ\s+ಅಳೆಯಲಾಗಿದೆ|रक्तचाप\s+मापा)",
-        "counselling": r"(?:counsell?ing\s+(?:provided|done|given)|सलाह\s+दी|ಸಮಾಲೋಚನೆ\s+ನೀಡಲಾಗಿದೆ)",
-        "home_visit": r"(?:home\s+visit\s+(?:completed|done)|ಮನೆ\s+ಭೇಟಿ\s+ಮಾಡಲಾಗಿದೆ|घर\s+का\s+दौरा\s+किया)",
-    }
-    for service, phrase in variants.items():
-        for match in re.finditer(phrase, text, re.I | re.UNICODE):
-            left = text[max(0, match.start() - 28):match.start()]
-            right = text[match.end():match.end() + 20]
-            if re.search(r"(?:not|never|ಇಲ್ಲ|ಕೊಡಲಿಲ್ಲ|नहीं|नही)\s*$", left, re.I):
-                if service == "vaccination":
-                    observations["vaccination_status"] = "not_given"
+# Keep decimal points within a clause and preserve original text for evidence.
+_CLAUSE_BREAK = re.compile(r"[,;!?\n।]|(?<!\d)\.|\.(?!\d)|\b(?:but|however)\b", re.I)
+_SERVICE_LABELS = {
+    "iron_tablets": r"\biron\s+tablets?\b|ಐರನ್\s+ಮಾತ್ರೆ|ಕಬ್ಬಿಣದ\s+ಮಾತ್ರೆ|आयरन\s+की\s+गोली|लौह\s+गोली",
+    "folic_acid_tablets": r"\b(?:folic\s+acid(?:\s+tablets?)?|ifa(?:\s+tablets?)?)\b|ಫೋಲಿಕ್\s+ಆಸಿಡ್\s+ಮಾತ್ರೆ|फोलिक\s+एसिड\s+गोली",
+    "vaccination": r"\b(?:vaccin\w*|immuni[sz]\w*)\b|ಲಸಿಕೆ|टीकाकरण|टीका",
+    "weight_measured": r"\b(?:weight|weighed)\b|ತೂಕ|वजन",
+    "blood_pressure_measured": r"\b(?:blood\s+pressure|bp)\b|ರಕ್ತದ\s*ಒತ್ತಡ|ಬಿಪಿ|रक्तचाप|बीपी",
+    "counselling": r"\bcounsell?ing\b|सलाह|ಸಮಾಲೋಚನೆ",
+    "home_visit": r"\bhome\s+visit\b|ಮನೆ\s+ಭೇಟಿ|घर\s+का\s+दौरा",
+}
+_NEGATION = re.compile(r"\b(?:not|never|no|without|unable|declined|refused|missed|skipped)\b|\b\w+n['’]t\b|नहीं|नही|ಇಲ್ಲ|ಕೊಡಲಿಲ್ಲ|ನೀಡಿಲ್ಲ|ಮಾಡಲಿಲ್ಲ", re.I)
+_PLANNING = re.compile(
+    r"\b(?:will|would|should|may|might|could|plan(?:s|ned|ning)?|scheduled|due|tomorrow|"
+    r"next\s+(?:visit|week|month)|to\s+be|if|pending|recommended|needs?\s+to)\b|"
+    r"ಯೋಜನೆ|ನೀಡಲಾಗುವುದು|देने\s+की\s+योजना|दिया\s+जाएगा|कल", re.I,
+)
+_COMPLETION = {
+    "weight_measured": r"measured|ಅಳೆಯಲಾಗಿದೆ|मापा",
+    "blood_pressure_measured": r"measured|ಅಳೆಯಲಾಗಿದೆ|मापा",
+    "home_visit": r"completed|done|conducted|ಮಾಡಲಾಗಿದೆ|ಮಾಡಿದರು|किया",
+    "counselling": r"provided|done|given|completed|ನೀಡಲಾಗಿದೆ|दी",
+}
+_DEFAULT_COMPLETION = r"given|administered|provided|completed|done|ನೀಡಲಾಗಿದೆ|ಕೊಟ್ಟರು|ಆಯಿತು|दिया|दी|लगाया|कराया"
+
+
+def _clauses(transcript: str):
+    # Questions cannot establish that a visit fact occurred.
+    start = 0
+    for delimiter in _CLAUSE_BREAK.finditer(transcript):
+        if delimiter.group() != "?":
+            yield transcript[start:delimiter.start()].strip()
+        start = delimiter.end()
+    yield transcript[start:].strip()
+
+
+def _service_mentions(transcript: str) -> dict[str, dict[str, str]]:
+    mentions: dict[str, dict[str, str]] = {}
+    for quote in _clauses(transcript):
+        clause = normalize_transcript(quote).casefold()
+        matches = sorted(
+            (match.start(), match.end(), service)
+            for service, label in _SERVICE_LABELS.items()
+            for match in re.finditer(label, clause)
+        )
+        for index, (start, end, service) in enumerate(matches):
+            previous = matches[index - 1][1] if index else 0
+            following = matches[index + 1][0] if index + 1 < len(matches) else len(clause)
+            left, right = clause[previous:start], clause[end:following]
+            completion = _COMPLETION.get(service, _DEFAULT_COMPLETION)
+            positive = (
+                clause[start:end] == "weighed"
+                or re.match(rf"\s*(?:(?:was|were|has\s+been|have\s+been)\s+)?(?:{completion})(?![a-z])", right)
+                or re.search(rf"(?<![a-z])(?:{completion})\s+(?:the\s+)?$", left)
+            )
+            if _PLANNING.search(clause):
+                status = "planned"
+            elif _NEGATION.search(clause):
+                explicit_denial = (
+                    re.search(r"\b(?:no|without|declined|refused|missed|skipped)\s+(?:the\s+)?$", left)
+                    or re.match(
+                        rf"\s*(?:(?:was|were|is|has\s+been)\s+)?(?:not|never)\s+(?:{completion})(?![a-z])",
+                        right,
+                    )
+                    or re.match(r"\s*(?:ಕೊಡಲಿಲ್ಲ|ನೀಡಿಲ್ಲ|ಮಾಡಲಿಲ್ಲ|नहीं\s*(?:दिया|दी|लगाया))", right)
+                )
+                status = "negated" if explicit_denial else "uncertain"
+            elif positive:
+                status = "completed"
+            else:
                 continue
-            if re.match(r"\s*(?:(?:was|is|were)\s+)?not\s+(?:given|administered)|ಕೊಡಲಿಲ್ಲ|ನೀಡಿಲ್ಲ|नहीं\s+(?:दिया|दी|लगाया)", right, re.I):
-                if service == "vaccination":
-                    observations["vaccination_status"] = "not_given"
-                continue
-            planned = re.search(r"(?:will\s+(?:be\s+)?(?:given|administered|give|administer)|plan(?:ned)?\s+to|planned|ಯೋಜನೆ|ನೀಡಲು\s+ಯೋಜನೆ|देने\s+की\s+योजना)", left + " " + right, re.I)
-            if planned:
-                if service == "vaccination":
-                    conflicts.append("services.vaccination")
-                continue
-            affirmative = re.search(r"(?:given|administered|completed|provided|done|ನೀಡಲಾಗಿದೆ|ಕೊಟ್ಟರು|ಆಯಿತು|दिया|दी\s+गई|लगाया\s+गया|कराया)", right, re.I)
-            if affirmative or service in {"weight_measured", "blood_pressure_measured", "counselling", "home_visit"}:
-                services.append(service)
-    return list(dict.fromkeys(services)), observations, list(dict.fromkeys(conflicts))
+            mentions.setdefault(service, {}).setdefault(status, quote)
+    return mentions
+
+
+def _extract_services(mentions: dict[str, dict[str, str]]) -> tuple[list[str], dict[str, str], list[str]]:
+    services = []
+    observations = {}
+    conflicts = []
+    for service in _SERVICE_LABELS:
+        statuses = mentions.get(service, {})
+        if statuses.keys() == {"completed"}:
+            services.append(service)
+        elif service == "vaccination" and statuses:
+            if statuses.keys() == {"negated"}:
+                observations["vaccination_status"] = "not_given"
+            else:
+                conflicts.append("services.vaccination")
+    return services, observations, conflicts
 
 
 def _followups(text: str, visit_date: date) -> tuple[list[FollowupDraft], list[tuple[str, str]]]:
@@ -274,7 +327,7 @@ def _followups(text: str, visit_date: date) -> tuple[list[FollowupDraft], list[t
         (rf"({_NORMALIZED_NUMBER})\s+(?:vara|vaara|wara)\s+(?:nantara|aadmele)", "weeks"),
     ]
     search_area = text
-    for match in re.finditer(r"(?:follow[- ]?up|next\s+(?:visit|checkup)|ಮುಂದಿನ\s+ಭೇಟಿ|ಮುಂದಿನ\s+ಪರಿಶೀಲನೆ|अगली\s+(?:जांच|भेंट)|फॉलो.?अप).{0,90}", text, re.I | re.UNICODE):
+    for match in re.finditer(r"(?:follow[- ]?up|next\s+(?:visit|checkup)|ಮುಂದಿನ\s+ಭೇಟಿ|ಮುಂದಿನ\s+ಪರಿಶೀಲನೆ|अगली\s+(?:जांच|भेंट)|फॉलो.?अप)[^,;]{0,90}", text, re.I | re.UNICODE):
         search_area = match.group(0)
         for pattern, unit in relative_patterns:
             found = re.search(pattern, search_area, re.I | re.UNICODE)
@@ -426,7 +479,7 @@ def _field_statuses(draft: StructuredVisitDraft, uncertain_fields: set[str]) -> 
         "observations.temperature_celsius": status("observations.temperature_celsius", "temperature_celsius" in values),
         "observations.pregnancy_month": status("observations.pregnancy_month", "pregnancy_month" in values),
         "observations.pregnancy_weeks": status("observations.pregnancy_weeks", "pregnancy_weeks" in values),
-        "observations.vaccination_status": status("observations.vaccination_status", "vaccination_status" in values),
+        "observations.vaccination_status": status("observations.vaccination_status", "vaccination_status" in values, "services.vaccination"),
         "services": status("services", bool(draft.services)),
         "followups": status("followups", bool(draft.followups), "followups"),
     }
@@ -437,11 +490,65 @@ def _field_statuses(draft: StructuredVisitDraft, uncertain_fields: set[str]) -> 
     return result
 
 
+def _normalized_numbers(text: str) -> str:
+    return replace_number_words(normalize_transcript(text)).casefold()
+
+
+def _asserted_clauses(transcript: str):
+    for quote in _clauses(transcript):
+        if not (_NEGATION.search(quote) or _PLANNING.search(quote)
+                or re.search(r"\b(?:maybe|possibly|suspected|estimated|unknown|unconfirmed|uncertain)\b", quote, re.I)):
+            yield quote
+
+
+def _deterministic_evidence(transcript: str, draft: StructuredVisitDraft,
+                            mentions: dict[str, dict[str, str]]) -> dict[str, str]:
+    evidence: dict[str, str] = {}
+    for quote in _asserted_clauses(transcript):
+        text = _normalized_numbers(quote)
+        if draft.beneficiary_name and (
+            normalize_transcript(quote).casefold() == draft.beneficiary_name.casefold()
+            or _name(quote) == draft.beneficiary_name
+        ):
+            evidence.setdefault("beneficiary_name", quote)
+        scalar_values = {
+            "age": _extract_age(text)[0],
+            "category": _extract_category(text),
+            "village": _extract_village(normalize_transcript(quote)),
+            "beneficiary_id": _extract_beneficiary_id(text),
+        }
+        for key, value in scalar_values.items():
+            if value is not None and value == getattr(draft, key):
+                evidence.setdefault(key, quote)
+        observations = {**(_extract_bp(text)[0] or {}), **_extract_pregnancy(text)[0]}
+        observations.update({key: _extract_measurement(text, key)[0] for key in _MEASUREMENTS})
+        for key, value in observations.items():
+            if value is not None and value == draft.observations.get(key):
+                evidence.setdefault(f"observations.{key}", quote)
+
+    if len(draft.followups) == 1:
+        for quote in _clauses(transcript):
+            if _NEGATION.search(quote):
+                continue
+            followups, ambiguities = _followups(_normalized_numbers(quote), draft.visit_date)
+            if not ambiguities and followups == draft.followups:
+                evidence["followups"] = quote
+                break
+    for service in draft.services:
+        evidence[f"services.{service}"] = mentions[service]["completed"]
+    if draft.observations.get("vaccination_status") == "not_given":
+        evidence["observations.vaccination_status"] = mentions["vaccination"]["negated"]
+    return evidence
+
+
 def _extract_deterministic(request: VisitExtractionRequest, today: date | None = None) -> ExtractionResponse:
     source = normalize_transcript(request.transcript)
-    text = replace_number_words(source).casefold()
+    text = ", ".join(_normalized_numbers(quote) for quote in _asserted_clauses(request.transcript))
     visit_date = request.visit_date or today or datetime.now(_INDIA).date()
-    beneficiary_name = _name(source)
+    first_clause = next(_clauses(request.transcript), "")
+    beneficiary_name = _name(source) if first_clause and not (
+        _NEGATION.search(first_clause) or _PLANNING.search(first_clause)
+    ) else None
     beneficiary_id = _extract_beneficiary_id(text)
     age, invalid_age = _extract_age(text)
     category = _extract_category(text)
@@ -459,26 +566,29 @@ def _extract_deterministic(request: VisitExtractionRequest, today: date | None =
     if bp:
         observations.update(bp)
 
-    weight, weight_ambiguous = _extract_measurement(
-        text, r"\bweight\b|ತೂಕ|वजन", "kg", "weight_kg", 0.5, 300,
-    )
+    weight, weight_ambiguous = _extract_measurement(text, "weight_kg")
     if weight is not None:
         observations["weight_kg"] = weight
     if weight_ambiguous:
         ambiguous.append(("observations.weight_kg", "Please confirm the weight and its unit (kg)."))
 
-    temperature, temp_ambiguous = _extract_measurement(
-        text, r"\btemperature\b|ತಾಪಮಾನ|ಉಷ್ಣತೆ|तापमान|बुखार", "c", "temperature_celsius", 25, 45,
-    )
+    temperature, temp_ambiguous = _extract_measurement(text, "temperature_celsius")
     if temperature is not None:
         observations["temperature_celsius"] = temperature
     if temp_ambiguous:
         ambiguous.append(("observations.temperature_celsius", "Please confirm the temperature in Celsius."))
 
-    services, service_observations, service_conflicts = _extract_services(text)
+    service_mentions = _service_mentions(request.transcript)
+    services, service_observations, service_conflicts = _extract_services(service_mentions)
+    uncertain_services = {
+        f"services.{service}" for service, statuses in service_mentions.items()
+        if "completed" in statuses and len(statuses) > 1
+    }
     observations.update(service_observations)
     conflicts.extend(service_conflicts)
-    followups, followup_ambiguities = _followups(text, visit_date)
+    followup_text = ", ".join(_normalized_numbers(quote) for quote in _clauses(request.transcript)
+                              if not _NEGATION.search(quote))
+    followups, followup_ambiguities = _followups(followup_text, visit_date)
     ambiguous.extend(followup_ambiguities)
     missing, questions = clarifications(
         beneficiary_name=beneficiary_name,
@@ -492,7 +602,7 @@ def _extract_deterministic(request: VisitExtractionRequest, today: date | None =
         beneficiary_name=beneficiary_name,
         age=age,
         category=category,
-        village=_extract_village(source),
+        village=_extract_village(", ".join(normalize_transcript(quote) for quote in _asserted_clauses(request.transcript))),
         visit_date=visit_date,
         language=request.language,
         transcript=request.transcript,
@@ -506,17 +616,22 @@ def _extract_deterministic(request: VisitExtractionRequest, today: date | None =
                                   age, observations, services, followups)
     if questions:
         confirmation += " " + " ".join(questions)
+    statuses = _field_statuses(draft, set(conflicts) | uncertain_services | {field for field, _ in ambiguous})
+    evidence = {
+        path: quote for path, quote in _deterministic_evidence(request.transcript, draft, service_mentions).items()
+        if statuses.get(path) == ExtractionFieldStatus.stated
+    }
     return ExtractionResponse(
         extracted_data=draft,
-        field_status=_field_statuses(
-            draft,
-            set(conflicts) | {field for field, _ in ambiguous},
-        ),
+        field_status=statuses,
         missing_fields=missing,
         clarification_questions=questions,
         needs_clarification=bool(questions),
         confirmation_text=confirmation,
         mode="demo",
+        field_evidence=evidence,
+        field_sources=dict.fromkeys(evidence, "deterministic"),
+        extraction_source="deterministic",
     )
 
 
@@ -552,9 +667,8 @@ def _path_uncertain(path: str, statuses: dict[str, ExtractionFieldStatus]) -> bo
 def _candidate_response(base: ExtractionResponse, candidate: groq_extraction_service.GroqVisitCandidate,
                         request: VisitExtractionRequest) -> ExtractionResponse:
     """Merge only literal, field-specific evidence; deterministic extraction stays the fallback."""
-    deterministic_dates = {followup.due_date for followup in base.extracted_data.followups}
     evidence_failure = groq_extraction_service.candidate_evidence_failure(
-        candidate, request.transcript, deterministic_dates,
+        candidate, request.transcript, base.extracted_data.visit_date,
     )
     if evidence_failure:
         _LOGGER.warning("Groq extraction fallback reason=unsupported_evidence category=%s", evidence_failure)
@@ -574,6 +688,8 @@ def _candidate_response(base: ExtractionResponse, candidate: groq_extraction_ser
         _LOGGER.warning("Groq extraction fallback reason=no_verified_fields")
         return base
     draft = base.extracted_data.model_copy(deep=True)
+    evidence = dict(base.field_evidence)
+    sources = dict(base.field_sources)
     values = {
         "beneficiary_name": candidate.beneficiary_name,
         "age": candidate.age,
@@ -614,12 +730,14 @@ def _candidate_response(base: ExtractionResponse, candidate: groq_extraction_ser
                 current = getattr(draft, key)
                 if current is None:
                     setattr(draft, key, value)
+                    evidence[path], sources[path] = quote, "groq"
                 elif current != value:
                     conflicts.append(conflict_path_for[key])
             else:
                 current = draft.observations.get(key)
                 if current is None:
                     draft.observations[key] = value
+                    evidence[path], sources[path] = quote, "groq"
                 elif current != value:
                     conflicts.append(conflict_path_for[key])
 
@@ -635,6 +753,7 @@ def _candidate_response(base: ExtractionResponse, candidate: groq_extraction_ser
             conflicts.append("services.vaccination")
         elif service not in draft.services:
             draft.services.append(service)
+            evidence[path], sources[path] = quote, "groq"
 
     for followup in candidate.followups:
         if _path_uncertain("followups", base.field_status):
@@ -688,6 +807,7 @@ def _candidate_response(base: ExtractionResponse, candidate: groq_extraction_ser
     except ValidationError:
         _LOGGER.warning("Groq extraction fallback reason=merged_output_validation_failed")
         return base
+    statuses = _field_statuses(draft, uncertain)
     confirmation = _confirmation(request.language.value, draft.beneficiary_name,
                                  draft.category.value if draft.category else None, draft.age,
                                  draft.observations, draft.services, draft.followups)
@@ -695,12 +815,17 @@ def _candidate_response(base: ExtractionResponse, candidate: groq_extraction_ser
         confirmation += " " + " ".join(questions)
     return ExtractionResponse(
         extracted_data=draft,
-        field_status=_field_statuses(draft, uncertain),
+        field_status=statuses,
         missing_fields=draft.unresolved_fields,
         clarification_questions=questions,
         needs_clarification=bool(questions),
         confirmation_text=confirmation,
         mode="ai",
+        extraction_source="groq",
+        field_evidence={path: quote for path, quote in evidence.items()
+                        if statuses.get(path) == ExtractionFieldStatus.stated},
+        field_sources={path: source for path, source in sources.items()
+                       if statuses.get(path) == ExtractionFieldStatus.stated},
     )
 
 

@@ -91,6 +91,59 @@ class ExtractionUnitTests(unittest.TestCase):
         self.assertNotIn("vaccination", planned.extracted_data.services)
         self.assertIn("services.vaccination", planned.missing_fields)
 
+    def test_service_completion_stays_in_its_clause(self):
+        result = self.extract(
+            "Anita, vaccination, iron tablets given, weight was not measured, "
+            "BP will be measured, counselling scheduled, home visit done."
+        )
+        self.assertEqual(result.extracted_data.services, ["iron_tablets", "home_visit"])
+        self.assertNotIn("vaccination_status", result.extracted_data.observations)
+        self.assertEqual(result.field_evidence["services.iron_tablets"], "iron tablets given")
+
+    def test_conflicting_vaccination_is_unresolved_without_evidence_for_a_value(self):
+        result = self.extract("Anita, vaccination given, vaccination was not given.")
+        self.assertNotIn("vaccination", result.extracted_data.services)
+        self.assertNotIn("vaccination_status", result.extracted_data.observations)
+        self.assertIn("services.vaccination", result.extracted_data.unresolved_fields)
+        self.assertNotIn("services.vaccination", result.field_evidence)
+        self.assertNotIn("observations.vaccination_status", result.field_evidence)
+
+    def test_conflicting_and_unsupported_values_are_withheld(self):
+        for transcript, path, key in (
+            ("weight 54 kg, 56 kg", "observations.weight_kg", "weight_kg"),
+            ("weight 54 kg and weight 56 kg", "observations.weight_kg", "weight_kg"),
+            ("temperature 37 C, temperature 98 Fahrenheit", "observations.temperature_celsius", "temperature_celsius"),
+            ("BP 120/80, 130/85", "observations.blood_pressure", "systolic_bp"),
+            ("BP 120/80 and BP 130", "observations.blood_pressure", "systolic_bp"),
+            ("seven months pregnant, eight months pregnant", "observations.pregnancy_month", "pregnancy_month"),
+            ("weight -54 kg", "observations.weight_kg", "weight_kg"),
+        ):
+            with self.subTest(transcript=transcript):
+                result = self.extract(f"Anita, {transcript}.")
+                self.assertNotIn(key, result.extracted_data.observations)
+                self.assertIn(path, result.extracted_data.unresolved_fields)
+                self.assertNotIn(f"observations.{key}", result.field_evidence)
+
+    def test_evidence_preserves_original_spoken_numbers_and_script(self):
+        transcript = "रीमा, उम्र २४, BP one twenty over eighty, iron tablets given."
+        result = self.extract(transcript, "hi-IN")
+        self.assertEqual(result.extraction_source, "deterministic")
+        self.assertEqual(result.field_evidence["age"], "उम्र २४")
+        self.assertEqual(result.field_evidence["observations.systolic_bp"], "BP one twenty over eighty")
+        self.assertEqual(result.field_evidence["observations.diastolic_bp"], "BP one twenty over eighty")
+        for path, excerpt in result.field_evidence.items():
+            self.assertIn(excerpt, transcript)
+            self.assertEqual(result.field_sources[path], "deterministic")
+        self.assertNotIn("visit_date", result.field_evidence)
+        self.assertNotIn("blood_pressure_measured", result.extracted_data.services)
+
+    def test_negated_category_and_hypothetical_measurement_are_omitted(self):
+        result = self.extract("Anita, not pregnant, pregnancy test, if BP 140/90, weight 54 kg.")
+        self.assertIsNone(result.extracted_data.category)
+        self.assertNotIn("systolic_bp", result.extracted_data.observations)
+        self.assertEqual(result.extracted_data.observations["weight_kg"], 54)
+
+
     def test_relative_and_explicit_followups_and_calendar_rollover(self):
         relative = self.extract("Anita, follow-up tomorrow.", visit_date=date(2026, 12, 31))
         self.assertEqual(relative.extracted_data.followups[0].due_date, date(2027, 1, 1))

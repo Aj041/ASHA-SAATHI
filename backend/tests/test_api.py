@@ -90,7 +90,7 @@ class ApiTests(unittest.TestCase):
     def test_openapi_exposes_additive_extraction_contract(self):
         schema = app.openapi()
         extraction_schema = schema["components"]["schemas"]["ExtractionResponse"]["properties"]
-        self.assertIn("field_status", extraction_schema)
+        self.assertTrue({"field_status", "field_evidence", "field_sources", "extraction_source"} <= extraction_schema.keys())
         self.assertIn("is_demo_mode", extraction_schema)
         beneficiary_parameters = schema["paths"]["/api/beneficiaries"]["get"]["parameters"]
         self.assertEqual({parameter["name"] for parameter in beneficiary_parameters}, {"name", "q"})
