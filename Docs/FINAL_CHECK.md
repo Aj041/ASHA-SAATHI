@@ -34,13 +34,16 @@
 | **SC-09** | **Beneficiary Duplicate Resolution** | 1. Dictate visit for *"Sunita Devi"*.<br>2. Review matching beneficiary cards. | Shows existing matches with village and last visit date. Worker must explicitly select existing profile or tap "Create new beneficiary". Records are never merged automatically. | [ ] |
 | **SC-10** | **Keyboard-Only Accessibility** | 1. Navigate `/confirm` and `/` using `Tab`, `Shift+Tab`, `Enter`, and `Space`. | All interactive rows, buttons, and inputs have high-contrast visible focus rings (`2px solid #047857`). Full flow navigable without mouse. | [ ] |
 | **SC-11** | **Mobile 375px Viewport & Touch** | 1. Set browser DevTools to 375px width (iPhone SE).<br>2. Test all tap targets. | All touch targets $\ge 44\text{px}$. Status badges wrap cleanly without horizontal page scrolling or text clipping. | [ ] |
-| **SC-12** | **Evidence Display (If Prompt 5.1 Merged)** | 1. Inspect extracted field rows on `/confirm`. | If evidence is present: shows supporting transcript quote and rule/model tag. If absent: field renders normally without regression. Conflicting phrases block save until reviewed. | [ ] |
+| **SC-12** | **Evidence Present** | 1. Navigate to `/confirm` with an extracted visit containing evidence.<br>2. Inspect field rows (e.g. Blood Pressure, Name). | Supporting transcript quote displayed in quotes (e.g. *"BP was 120 over 80"*). Source tag indicates `⚙️ Rule` or `🤖 Groq AI`. "ℹ️ Details" toggle reveals extraction metadata. | [ ] |
+| **SC-13** | **Evidence Absent (Additive Isolation)** | 1. Test with a legacy or mock payload where `evidence` is `null` or omitted. | Screen renders identically to previous baseline. No errors, broken icons, empty badges, or layout shifts occur. | [ ] |
+| **SC-14** | **Evidence Conflict Guard** | 1. Submit transcript with contradictory phrases (e.g. *"BP 120/80 ... actually BP 130/85"*).<br>2. Observe `/confirm` screen. | Prominent amber conflict warning card appears above fields. "Confirm & Save" button is blocked with warning banner until worker either edits the conflicting field or clicks "Confirm As Stated". | [ ] |
 
 ---
 
 ## 3. Extraction Safety Transcripts (Fictional Data Only)
 
-> **Evaluation Principle:** Expected values are determined by human clinical reading **before** running the extractor. The system must never extract planned care as completed care, and must never invent missing dates or clinical values.
+> **Evaluation Principle:** Expected values are determined by human clinical reading **before** running the extractor. The system must never extract planned care as completed care, and must never invent missing dates or clinical values.  
+> **Honest Disclosure:** This evaluation set is team-prepared and fictional for engineering verification. It has **not** been reviewed by clinical domain experts and is **not** clinically validated. Under no circumstances should real patient records be entered.
 
 ### A. Development Set (Safety & Negation Edge Cases)
 
