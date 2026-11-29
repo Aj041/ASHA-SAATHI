@@ -91,6 +91,10 @@ def _request_json(transcript: str, language: str, visit_date: date) -> str:
     """Make one bounded request; retries are disabled so fallback stays prompt."""
     from groq import Groq
 
+    # GROQ_LOG=debug lets the SDK log request options including the prompt.
+    # Keep the application's sanitized fallback diagnostics instead.
+    logging.getLogger("groq._base_client").setLevel(logging.WARNING)
+
     client = Groq(
         api_key=os.getenv("GROQ_API_KEY"),
         timeout=_timeout(),

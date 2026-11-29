@@ -1,4 +1,5 @@
 import json
+import logging
 import os
 from datetime import date
 from types import ModuleType, SimpleNamespace
@@ -275,6 +276,24 @@ class GroqExtractionTests(unittest.TestCase):
         self.assertEqual(call["response_format"], {"type": "json_object"})
         self.assertFalse(call["include_reasoning"])
         self.assertIn("synthetic transcript", call["messages"][1]["content"])
+
+    def test_sdk_debug_does_not_log_transcript(self):
+        sdk_logger = logging.getLogger("groq._base_client")
+        previous_level = sdk_logger.level
+        sdk_logger.setLevel(logging.DEBUG)
+        self.addCleanup(sdk_logger.setLevel, previous_level)
+        marker = "fictional SDK debug sentinel"
+
+        def create(**options):
+            sdk_logger.debug("Request options: %s", options)
+            return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content="{}"))])
+
+        client = SimpleNamespace(chat=SimpleNamespace(completions=SimpleNamespace(create=create)))
+        groq_module = ModuleType("groq")
+        groq_module.Groq = Mock(return_value=client)
+        with patch.dict("sys.modules", {"groq": groq_module}), self.assertNoLogs(sdk_logger, level="DEBUG"):
+            result = groq_extraction_service._request_json(marker, "en-IN", date(2026, 11, 28))
+        self.assertEqual(result, "{}")
 
     def test_groq_model_can_be_overridden(self):
         completion = SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content='{}'))])

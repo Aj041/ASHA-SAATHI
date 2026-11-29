@@ -1,3 +1,4 @@
+import asyncio
 import os
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -8,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 
+from app.api_security import ApiSecurityMiddleware, MAX_API_BODY_BYTES
 from app.database.db import get_db
 from app.main import app
 
@@ -43,6 +45,88 @@ class ApiTests(unittest.TestCase):
         return self.client.post("/api/visits", json={
             "visit": draft or self.draft(), "confirmed": True, "create_beneficiary": True,
         })
+
+    def test_validation_errors_do_not_return_raw_request_data(self):
+        marker = "fictional validation sentinel"
+        cases = [
+            ("/api/visits/extract", {"transcript": marker, "language": marker}),
+            ("/api/visits", {"confirmed": True, "visit": {"transcript": marker}}),
+            ("/api/visits", {"confirmed": True, "visit": self.draft(
+                transcript=marker, observations={"weight_kg": marker},
+            )}),
+        ]
+        for path, payload in cases:
+            with self.subTest(path=path):
+                response = self.client.post(path, json=payload)
+                self.assertEqual(response.status_code, 422, response.text)
+                self.assertNotIn(marker, response.text)
+                self.assertTrue(response.json()["detail"])
+                self.assertTrue(all(set(item) == {"loc", "msg", "type"}
+                                    for item in response.json()["detail"]))
+
+    def test_unexpected_api_failure_does_not_log_or_return_exception_data(self):
+        marker = "fictional exception sentinel"
+        with patch("app.services.extraction_service.extract_visit", side_effect=RuntimeError(marker)):
+            with self.assertLogs("app.api_security", level="ERROR") as logs:
+                response = self.client.post("/api/visits/extract", json={"transcript": marker})
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json(), {"detail": "Internal server error"})
+        self.assertNotIn(marker, " ".join(logs.output))
+        self.assertTrue(all(record.exc_info is None for record in logs.records))
+
+    def test_large_api_payload_is_rejected_before_extraction(self):
+        with patch("app.services.extraction_service.extract_visit") as extract:
+            response = self.client.post("/api/visits/extract", json={"transcript": "x" * MAX_API_BODY_BYTES})
+        self.assertEqual(response.status_code, 413)
+        self.assertEqual(response.json(), {"detail": "Request body too large"})
+        extract.assert_not_called()
+        with get_db() as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM extraction_drafts").fetchone()[0], 0)
+
+    def test_api_limits_actual_streamed_bytes_without_content_length(self):
+        async def exercise(size):
+            app_reached = False
+            responses = []
+            packets = iter([
+                {"type": "http.request", "body": b"a" * (MAX_API_BODY_BYTES - 1), "more_body": True},
+                {"type": "http.request", "body": b"b" * size, "more_body": False},
+            ])
+
+            async def receive():
+                return next(packets)
+
+            async def send(message):
+                responses.append(message)
+
+            async def downstream(scope, receive_body, _send):
+                nonlocal app_reached
+                app_reached = True
+                message = await receive_body()
+                self.assertEqual(len(message["body"]), MAX_API_BODY_BYTES)
+                self.assertFalse(message["more_body"])
+
+            await ApiSecurityMiddleware(downstream)(
+                {"type": "http", "path": "/api/visits", "headers": []}, receive, send,
+            )
+            return app_reached, responses
+
+        self.assertEqual(asyncio.run(exercise(1)), (True, []))
+        reached, responses = asyncio.run(exercise(2))
+        self.assertFalse(reached)
+        self.assertEqual(responses[0]["status"], 413)
+
+    def test_frontend_serves_build_assets_without_serving_dotfiles(self):
+        root = Path(self.temp_dir.name) / "dist"
+        (root / "assets").mkdir(parents=True)
+        (root / "index.html").write_text("fictional application", encoding="utf-8")
+        (root / "assets" / "bundle.js").write_text("export {};", encoding="utf-8")
+        (root / ".env.local").write_text("fictional secret sentinel", encoding="utf-8")
+        with patch("app.main._FRONTEND_DIST", root), patch("app.main._FRONTEND_INDEX", root / "index.html"):
+            self.assertEqual(self.client.get("/assets/bundle.js").text, "export {};")
+            self.assertEqual(self.client.get("/confirm").text, "fictional application")
+            response = self.client.get("/.env.local")
+            self.assertEqual(response.status_code, 404)
+            self.assertNotIn("fictional secret sentinel", response.text)
 
     def test_beneficiary_list_empty_and_search(self):
         self.assertEqual(self.client.get("/api/beneficiaries").json(), [])

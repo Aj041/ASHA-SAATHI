@@ -3,7 +3,9 @@
 Base URL: `http://localhost:8000`  
 Interactive Swagger UI: `http://localhost:8000/docs`
 
-All JSON uses `snake_case`. Dates use `YYYY-MM-DD`; timestamps are ISO 8601. Error responses use FastAPI's shape, for example `{"detail":"Beneficiary not found"}`. Request validation errors return HTTP 422 with a `detail` array. The API currently has no authentication or authorization; do not expose it to untrusted networks or use real patient records.
+All JSON uses `snake_case`. Dates use `YYYY-MM-DD`; timestamps are ISO 8601. Error responses use FastAPI's shape, for example `{"detail":"Beneficiary not found"}`. Request validation errors return HTTP 422 with a `detail` array containing `loc`, `msg`, and `type`. Unexpected API failures return a generic HTTP 500. API bodies over 256 KiB return HTTP 413 with `{"detail":"Request body too large"}`, including for streamed uploads.
+
+Use fictional data only. This prototype has no production authentication or authorization. Anyone who can reach the API can access records. Docker Compose binds to loopback by default. Extraction creates a temporary SQLite draft, confirmed visits retain transcripts, and Groq mode sends transcripts to the configured third-party provider.
 
 ## Shared values and workflow
 

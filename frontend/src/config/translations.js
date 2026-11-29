@@ -16,7 +16,7 @@ export const TRANSLATIONS = {
 
     // Demo Mode Banner
     demo_banner_title: 'DEMO MODE',
-    demo_banner_text: 'All data is fictional sample data. No real health info.',
+    demo_banner_text: 'Use fictional data only.',
     keyless: 'Keyless',
 
     // Language Selector
@@ -138,7 +138,7 @@ export const TRANSLATIONS = {
 
     // Demo Mode Banner
     demo_banner_title: 'डेमो मोड',
-    demo_banner_text: 'सभी जानकारी काल्पनिक नमूना डेटा है। कोई वास्तविक स्वास्थ्य विवरण नहीं।',
+    demo_banner_text: 'केवल काल्पनिक जानकारी का उपयोग करें।',
     keyless: 'बिना कुंजी',
 
     // Language Selector
@@ -260,7 +260,7 @@ export const TRANSLATIONS = {
 
     // Demo Mode Banner
     demo_banner_title: 'ಡೆಮೊ ಮೋಡ್',
-    demo_banner_text: 'ಎಲ್ಲಾ ಮಾಹಿತಿಯು ಕಾಲ್ಪನಿಕ ಮಾದರಿ ಡೇಟಾ ಆಗಿದೆ. ಯಾವುದೇ ನೈಜ ಆರೋಗ್ಯ ಮಾಹಿತಿಯಿಲ್ಲ.',
+    demo_banner_text: 'ಕಾಲ್ಪನಿಕ ಮಾಹಿತಿಯನ್ನು ಮಾತ್ರ ಬಳಸಿ.',
     keyless: 'ಕೀ ರಹಿತ',
 
     // Language Selector

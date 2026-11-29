@@ -6,12 +6,14 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
 load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=False)
 
 from app.database.db import get_db, init_db
+from app.api_security import ApiSecurityMiddleware, request_validation_error
 from app.routes import router as api_router
 
 
@@ -26,6 +28,8 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+app.add_exception_handler(RequestValidationError, request_validation_error)
+app.add_middleware(ApiSecurityMiddleware)
 
 _DEFAULT_CORS_ORIGINS = [
     "http://localhost:5173",
@@ -49,7 +53,7 @@ app.add_middleware(
 app.include_router(api_router)
 
 _FRONTEND_DIST = Path(
-    os.getenv("FRONTEND_DIST_DIR", str(Path(__file__).resolve().parents[1] / "frontend"))
+    os.getenv("FRONTEND_DIST_DIR", str(Path(__file__).resolve().parents[2] / "frontend" / "dist"))
 ).resolve()
 _FRONTEND_INDEX = _FRONTEND_DIST / "index.html"
 
@@ -93,7 +97,16 @@ def frontend_fallback(path: str):
         raise HTTPException(status_code=404, detail="Not found")
 
     frontend_root = _FRONTEND_DIST.resolve()
-    requested_file = (frontend_root / path).resolve()
-    if requested_file.is_relative_to(frontend_root) and requested_file.is_file():
+    if any(part.startswith(".") for part in Path(path).parts):
+        raise HTTPException(status_code=404, detail="Not found")
+    try:
+        requested_file = (frontend_root / path).resolve()
+    except (OSError, RuntimeError, ValueError):
+        raise HTTPException(status_code=404, detail="Not found") from None
+    if not requested_file.is_relative_to(frontend_root) or any(
+        part.startswith(".") for part in requested_file.relative_to(frontend_root).parts
+    ):
+        raise HTTPException(status_code=404, detail="Not found")
+    if requested_file.is_file():
         return FileResponse(requested_file)
     return FileResponse(_FRONTEND_INDEX)

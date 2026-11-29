@@ -112,7 +112,7 @@ source venv/bin/activate
 pip install -r backend/requirements.txt
 
 # Run backend development server (http://localhost:8000)
-uvicorn backend.app.main:app --reload --port 8000
+uvicorn app.main:app --app-dir backend --reload --port 8000 --no-access-log
 
 # Run backend unit tests
 pytest backend/
@@ -207,7 +207,8 @@ All supporting project documentation, scripts, and evaluation checklists are loc
 3. **Strict Non-Clinical Boundary:** ASHA Saathi is a clerical record-keeping companion. It **never** provides medical diagnoses, triage risk grading, or drug prescription suggestions.
 4. **Zero Government Portal Integration:** This prototype does not connect to Ayushman Bharat Digital Mission (ABDM), RCH, or state registries. Integration is reserved for validated post-pilot roadmaps.
 5. **No Hallucinated Claims:** All operational metrics and clerical time savings reflect qualitative user-centered design targets to be validated during supervised Primary Healthcare Center (PHC) field pilots.
-6. **Zero Offline Operation & Patient Safety:** Offline mode is not available; visit records are not saved if the server is unreachable. In-flight drafts remain strictly on the local device (in session storage) and are never saved on the server. The prototype is not approved for clinical use or ready for real patient data without an external security, privacy, and field-use review.
+6. **Data Handling:** The browser stores draft edits in session storage. The API stores extraction drafts and confirmed visits in SQLite. Clearing a browser draft does not remove the server copy. Groq mode sends the transcript to Groq, and browser speech recognition may use a browser-managed service. Use fictional data throughout.
+7. **Local Demo Deployment:** The app has no production authentication or authorization. Anyone who can reach the API can read or modify records. Docker Compose binds to `127.0.0.1:3000` by default. Keep it on loopback and use fictional data only. Draft IDs and CORS do not provide access control. Keep Groq credentials in the backend runtime environment or an ignored local `.env` file. Docker administrators can inspect container environment variables.
 
 ---
 

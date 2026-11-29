@@ -9,7 +9,14 @@ services:
         VITE_USE_MOCKS: "false"
         VITE_USE_MOCK_API: "false"
     ports:
-      - "3000:3000"
+      - "${ASHA_BIND_HOST:-127.0.0.1}:3000:3000"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     environment:
       DATA_DIR: /data
       REQUIRE_EXTRACTION_DRAFT: ${REQUIRE_EXTRACTION_DRAFT:-true}
