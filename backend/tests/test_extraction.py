@@ -417,6 +417,33 @@ class ExtractionApiTests(unittest.TestCase):
         with get_db() as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM beneficiaries").fetchone()[0], 0)
 
+    def test_combined_measurement_conflicts_require_both_worker_corrections(self):
+        response = self.client.post("/api/visits/extract", json={
+            "transcript": "Anita, BP 118/78, BP 124/82, weight 54 kg, weight 55 kg",
+            "visit_date": "2026-12-31",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        extraction = response.json()
+        self.assertEqual(extraction["field_status"]["observations.systolic_bp"], "uncertain")
+        self.assertEqual(extraction["field_status"]["observations.weight_kg"], "uncertain")
+        self.assertNotIn("observations.systolic_bp", extraction["field_evidence"])
+        self.assertNotIn("observations.weight_kg", extraction["field_evidence"])
+
+        visit = extraction["extracted_data"]
+        visit["unresolved_fields"] = []
+        visit["observations"].update(systolic_bp=118, diastolic_bp=78)
+        body = {"draft_id": extraction["draft_id"], "visit": visit, "confirmed": True,
+                "create_beneficiary": True}
+        blocked = self.client.post("/api/visits", json=body)
+        self.assertEqual(blocked.status_code, 422)
+        self.assertEqual(blocked.json()["detail"]["code"], "unresolved_clarification")
+        self.assertEqual(self._saved_counts(), (0, 0, 0))
+
+        visit["observations"]["weight_kg"] = 54
+        saved = self.client.post("/api/visits", json=body)
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(saved.json()["visit"]["observations"]["weight_kg"], 54)
+
     def test_corrected_extraction_draft_can_be_confirmed_and_saved(self):
         extraction = self.client.post("/api/visits/extract", json={
             "transcript": "Anita, pregnant, BP 120/80", "visit_date": "2026-12-31",

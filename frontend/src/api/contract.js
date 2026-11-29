@@ -63,15 +63,36 @@ export const PROPOSED_EXTRACT_RESPONSE = {
   needs_clarification: false,
   confirmation_text:
     'Beneficiary: Anita Rao. Category: pregnant. Age: 26. Blood pressure: 118/78. Weight: 54.0 kg. Next follow-up: 2026-12-05. Please review and confirm; this has not been saved.',
-  // Normalized view for frontend UI components
+  // Normalized view for frontend UI components (Prompt 5.1: additive evidence & conflict schema)
   fields: {
-    beneficiary_name: { value: 'Anita Rao', status: 'stated' },
-    visit_type: { value: 'ANC (Pregnant)', status: 'stated' },
-    visit_date: { value: '2026-11-28', status: 'stated' },
-    blood_pressure: { value: '118/78', status: 'stated' },
-    maternal_weight: { value: '54.0 kg', status: 'stated' },
-    services_given: { value: 'counselling, ifa_tablets', status: 'stated' },
-    next_follow_up_date: { value: '2026-12-05', status: 'stated' },
+    beneficiary_name: {
+      value: 'Anita Rao',
+      status: 'stated',
+    },
+    visit_type: {
+      value: 'ANC (Pregnant)',
+      status: 'stated',
+    },
+    visit_date: {
+      value: '2026-11-28',
+      status: 'stated',
+    },
+    blood_pressure: {
+      value: '118/78',
+      status: 'stated',
+    },
+    maternal_weight: {
+      value: '54.0 kg',
+      status: 'stated',
+    },
+    services_given: {
+      value: 'counselling, ifa_tablets',
+      status: 'stated',
+    },
+    next_follow_up_date: {
+      value: '2026-12-05',
+      status: 'stated',
+    },
   },
   warnings: [],
 };

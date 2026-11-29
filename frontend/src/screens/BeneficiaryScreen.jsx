@@ -67,6 +67,9 @@ export default function BeneficiaryScreen() {
     : 'B';
 
   const handleCompleteFollowup = async (followupId) => {
+    // Prompt 5.2: Double-tap guard
+    if (completingFollowupId !== null) return;
+
     setCompletingFollowupId(followupId);
     setFollowupUpdateError(null);
     try {
@@ -293,7 +296,12 @@ export default function BeneficiaryScreen() {
                                   <button
                                     type="button"
                                     onClick={() => handleCompleteFollowup(f.id)}
-                                    disabled={completingFollowupId === f.id}
+                                    onKeyDown={(e) => {
+                                      if ((e.key === 'Enter' || e.key === ' ') && completingFollowupId !== null) {
+                                        e.preventDefault();
+                                      }
+                                    }}
+                                    disabled={completingFollowupId !== null}
                                     aria-label={`Mark follow-up due ${f.due_date} completed`}
                                     className="text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-3 py-2 rounded-xl transition-colors shadow-xs min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-emerald-600"
                                   >

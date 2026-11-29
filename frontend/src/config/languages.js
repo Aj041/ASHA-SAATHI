@@ -81,4 +81,5 @@ export const SUPPORTED_LANGUAGES = [
 export const DEFAULT_LANGUAGE =
   SUPPORTED_LANGUAGES.find((lang) => lang.isDefault) || SUPPORTED_LANGUAGES[0];
 
-export const DEVICE_SPEECH_NOTE = 'Speech support depends on your device and browser. Hinglish and Kanglish are available as typed or preset input.';
+export const DEVICE_SPEECH_NOTE =
+  'Speech recognition depends on your browser, device and network. You can always type the transcript. Hinglish and Kanglish are available as typed or preset input.';

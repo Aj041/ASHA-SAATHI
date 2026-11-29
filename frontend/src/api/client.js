@@ -109,7 +109,7 @@ async function request(endpoint, options = {}) {
     }
     // Genuine network failure (backend down, CORS, offline)
     throw new ApiError(
-      `Service unavailable. Unable to connect to backend at ${BASE_URL}.`,
+      `Service unavailable. Visit is not saved. Offline mode is not available. Please verify backend connection at ${BASE_URL}.`,
       0,
       true
     );
@@ -122,74 +122,110 @@ async function request(endpoint, options = {}) {
  * 2. Flat shape: { extracted_data: { blood_pressure, maternal_weight, ... }, field_statuses: {...} }
  * 3. Nested shape: { fields: { key: { value, status } } }
  */
-function normalizeExtractResponse(res) {
+export function normalizeExtractResponse(res) {
   if (!res) return null;
 
   const isDemo = res.is_demo_mode !== undefined ? res.is_demo_mode : res.mode === 'demo';
 
-  // If already in nested fields format
-  if (res.fields) {
-    return {
-      ...res,
-      is_demo_mode: isDemo,
-    };
-  }
-
   const data = res.extracted_data || {};
   const statuses = res.field_status || res.field_statuses || {};
+  const unresolved = [...new Set([
+    ...(res.missing_fields || []), ...(res.unresolved_fields || []), ...(data.unresolved_fields || []),
+  ])];
+  const transcript = data.transcript || res.transcript;
+  const isExcerpt = (quote) =>
+    typeof quote === 'string' && quote.trim() && (!transcript || transcript.includes(quote));
 
   // Build unified fields view model
   const fields = {};
 
+  // Preserve any conflict excerpts that older backends supplied explicitly.
+  const getConflicts = (key, canonicalKeys = []) => {
+    const keys = [key, ...canonicalKeys];
+    for (const k of keys) {
+      const phrases = res.evidence?.[k]?.conflicting_phrases || res.conflicting_phrases?.[k]
+        || res.conflicts?.[k] || data.conflicting_phrases?.[k] || data.conflicts?.[k];
+      if (Array.isArray(phrases)) return phrases.filter(isExcerpt);
+    }
+    return [];
+  };
+
+  const attachEvidence = (target, key, canonicalKeys = []) => {
+    const conf = getConflicts(key, canonicalKeys);
+    const entries = [];
+    for (const path of [key, ...canonicalKeys]) {
+      const legacy = res.evidence?.[path] ?? data.evidence?.[path];
+      const quote = res.field_evidence?.[path] ?? (typeof legacy === 'string' ? legacy : legacy?.phrase);
+      const source = res.field_sources?.[path] ?? legacy?.source;
+      if (isExcerpt(quote) && !entries.some((entry) => entry.quote === quote && entry.source === source)) {
+        entries.push({ quote, source });
+      }
+    }
+    if (entries.length && target.value != null && target.status === 'stated') {
+      target.evidence = entries[0].quote;
+      target.source = entries[0].source;
+      target.evidence_entries = entries;
+    }
+    if (conf && conf.length > 0) {
+      target.conflicting_phrases = conf;
+    }
+    return target;
+  };
+  const statusOf = (value, ...paths) => (
+    paths.some((path) => statuses[path] === 'uncertain' || unresolved.includes(path))
+      ? 'uncertain'
+      : value == null ? 'missing' : paths.map((path) => statuses[path]).find(Boolean) || 'stated'
+  );
+
   // 1. Beneficiary Name
-  fields.beneficiary_name = {
+  fields.beneficiary_name = attachEvidence({
     value: data.beneficiary_name ?? null,
     status: statuses['beneficiary_name'] || (data.beneficiary_name ? 'stated' : 'missing'),
-  };
+  }, 'beneficiary_name');
 
   // 2. Beneficiary Category & Visit Type (Backend schema field is 'category', nullable)
   const categoryVal = data.category ?? null;
-  fields.category = {
+  fields.category = attachEvidence({
     value: categoryVal,
     status: statuses['category'] || (categoryVal ? 'stated' : 'missing'),
-  };
+  }, 'category');
+
   const visitTypeVal =
     data.visit_type ||
     (categoryVal ? (categoryVal === 'pregnant' ? 'ANC (Pregnant)' : categoryVal) : null);
-  fields.visit_type = {
+  fields.visit_type = attachEvidence({
     value: visitTypeVal,
     status: statuses['category'] || statuses['visit_type'] || (visitTypeVal ? 'stated' : 'missing'),
-  };
+  }, 'visit_type', ['category']);
 
   // 3. Visit Date
-  fields.visit_date = {
+  fields.visit_date = attachEvidence({
     value: data.visit_date || new Date().toISOString().split('T')[0],
     status: statuses['visit_date'] || 'stated',
-  };
+  }, 'visit_date');
 
   // 4. Blood Pressure (handle flat string or observations.systolic_bp / diastolic_bp)
   let bpVal = data.blood_pressure ?? null;
-  let bpStatus = statuses['blood_pressure'] || statuses['observations.systolic_bp'] || 'missing';
   if (!bpVal && data.observations?.systolic_bp && data.observations?.diastolic_bp) {
     bpVal = `${data.observations.systolic_bp}/${data.observations.diastolic_bp}`;
-    bpStatus = statuses['observations.systolic_bp'] || 'stated';
   }
-  fields.blood_pressure = {
-    value: bpVal,
-    status: bpVal ? bpStatus : 'missing',
-  };
+  const bpPaths = ['observations.blood_pressure', 'observations.systolic_bp', 'observations.diastolic_bp'];
+  const bpStatus = statusOf(bpVal, 'blood_pressure', ...bpPaths);
+  fields.blood_pressure = attachEvidence({
+    value: bpStatus === 'uncertain' ? null : bpVal,
+    status: bpStatus,
+  }, 'blood_pressure', bpPaths);
 
   // 5. Maternal Weight (handle flat string or observations.weight_kg)
   let weightVal = data.maternal_weight ?? null;
-  let weightStatus = statuses['maternal_weight'] || statuses['observations.weight_kg'] || 'missing';
   if (weightVal === null && data.observations?.weight_kg !== undefined && data.observations?.weight_kg !== null) {
     weightVal = `${data.observations.weight_kg} kg`;
-    weightStatus = statuses['observations.weight_kg'] || 'stated';
   }
-  fields.maternal_weight = {
-    value: weightVal,
-    status: weightVal ? weightStatus : 'missing',
-  };
+  const weightStatus = statusOf(weightVal, 'maternal_weight', 'observations.weight_kg');
+  fields.maternal_weight = attachEvidence({
+    value: weightStatus === 'uncertain' ? null : weightVal,
+    status: weightStatus,
+  }, 'maternal_weight', ['observations.weight_kg']);
 
   // 6. Services & Supplies (handle flat string or services array)
   let servicesVal = data.services_given ?? null;
@@ -198,10 +234,10 @@ function normalizeExtractResponse(res) {
     servicesVal = data.services.join(', ');
     servicesStatus = statuses['services'] || 'stated';
   }
-  fields.services_given = {
+  fields.services_given = attachEvidence({
     value: servicesVal,
     status: servicesVal ? servicesStatus : 'missing',
-  };
+  }, 'services_given', ['services', ...(Array.isArray(data.services) ? data.services : []).map((service) => `services.${service}`)]);
 
   // 7. Next Follow-up Date (handle flat string or followups array)
   let nextFollowupVal = data.next_follow_up_date ?? null;
@@ -210,15 +246,17 @@ function normalizeExtractResponse(res) {
     nextFollowupVal = data.followups[0].due_date;
     nextFollowupStatus = statuses['followups'] || 'stated';
   }
-  fields.next_follow_up_date = {
+  fields.next_follow_up_date = attachEvidence({
     value: nextFollowupVal,
     status: nextFollowupVal ? nextFollowupStatus : 'missing',
-  };
+  }, 'next_follow_up_date', ['followups']);
 
   return {
     ...res,
     is_demo_mode: isDemo,
-    fields,
+    fields: { ...res.fields, ...Object.fromEntries(
+      Object.entries(fields).filter(([key]) => res.extracted_data || !res.fields?.[key]),
+    ) },
     extracted_data: data,
     field_status: statuses,
     field_statuses: statuses,
@@ -226,7 +264,7 @@ function normalizeExtractResponse(res) {
     clarification_questions: res.clarification_questions || [],
     needs_clarification: Boolean(res.needs_clarification),
     missing_fields: res.missing_fields || [],
-    unresolved_fields: data.unresolved_fields || [],
+    unresolved_fields: unresolved,
     warnings: res.warnings || [],
   };
 }
@@ -260,7 +298,9 @@ export async function extractVisit(transcript, language = 'hi-IN') {
       if (fields.services_given && fields.services_given.value) {
         fields.services_given = { ...fields.services_given, status: 'uncertain' };
       } else {
-        fields.blood_pressure = { value: fields.blood_pressure?.value || '120/80', status: 'uncertain' };
+        if (fields.blood_pressure?.value) {
+          fields.blood_pressure = { ...fields.blood_pressure, status: 'uncertain' };
+        }
       }
     }
 

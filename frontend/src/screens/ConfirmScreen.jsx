@@ -5,7 +5,8 @@ import { PROPOSED_EXTRACT_RESPONSE } from '../api/contract';
 import { useLanguage } from '../hooks/useLanguage';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { READ_BACK_FIELDS, generateReadBackText } from '../config/readBack';
-import ClarificationPanel, { clearFieldBlocker } from '../features/clarification';
+import ClarificationPanel from '../features/clarification';
+import { parseBloodPressure, parseWeight, remainingClarifications } from '../features/clarification/blockers';
 import { searchBeneficiariesWithFallback } from '../config/nameMatching';
 import ErrorMessage from '../components/ErrorMessage';
 import { getDraft, saveDraft, clearDraft } from '../utils/draftStorage';
@@ -60,17 +61,22 @@ export default function ConfirmScreen() {
   const [extractionMode, setExtractionMode] = useState('demo');
   const [needsClarification, setNeedsClarification] = useState(false);
   const [clarificationQuestions, setClarificationQuestions] = useState([]);
-  const [unresolvedFields, setUnresolvedFields] = useState([]);
+  const [clarificationBlockers, setClarificationBlockers] = useState([]);
   const [warnings, setWarnings] = useState([]);
 
   // Draft Data Architecture (Prompt 2.3): { extracted, edited_values, reviewed_fields }
   const [extractedData, setExtractedData] = useState({});   // Immutable raw backend response
   const [editedValues, setEditedValues] = useState({});       // { [fieldKey]: workerCorrectedValue }
   const [reviewedFields, setReviewedFields] = useState({});   // { [fieldKey]: true }
+  const unresolvedFields = useMemo(
+    () => remainingClarifications(clarificationBlockers, editedValues),
+    [clarificationBlockers, editedValues],
+  );
 
-  // Screen UI State (Prompt 2.5: draft, saving, confirmed, failed-to-save)
+  // Screen UI State (Prompt 2.5 & Prompt 5.2: draft, saving, confirmed, failed-to-save)
   const [dataState, setDataState] = useState('draft'); // 'draft' | 'saving' | 'confirmed' | 'failed-to-save'
   const [saveError, setSaveError] = useState(null);
+  const [isTimeoutError, setIsTimeoutError] = useState(false);
   const [savedResult, setSavedResult] = useState(null);
   const [editingFieldKey, setEditingFieldKey] = useState(null);
   const [editInputValue, setEditInputValue] = useState('');
@@ -86,10 +92,12 @@ export default function ConfirmScreen() {
         setDraftId(response.draft_id || null);
         const demoStatus = response.is_demo_mode !== undefined ? response.is_demo_mode : response.mode === 'demo';
         setIsDemoMode(demoStatus);
-        setExtractionMode(response.mode || (demoStatus ? 'demo' : 'ai'));
+        setExtractionMode(response.extraction_source === 'groq' ? 'ai'
+          : response.extraction_source === 'deterministic' ? 'demo'
+          : response.mode || (demoStatus ? 'demo' : 'ai'));
         setNeedsClarification(Boolean(response.needs_clarification));
         setClarificationQuestions(response.clarification_questions || []);
-        setUnresolvedFields(response.unresolved_fields || []);
+        setClarificationBlockers(response.unresolved_fields || []);
         setWarnings(response.warnings || []);
 
         if (response.fields) {
@@ -143,7 +151,7 @@ export default function ConfirmScreen() {
     setEditedValues({});
     setReviewedFields({});
     setClarificationQuestions([]);
-    setUnresolvedFields([]);
+    setClarificationBlockers([]);
     setIsBeneficiaryConfirmed(false);
     setSelectedBeneficiaryId(null);
     setIsExplicitNewBeneficiary(false);
@@ -171,6 +179,7 @@ export default function ConfirmScreen() {
         const val = editedValues[key];
         const isValEmpty = val === null || val === undefined || val === '';
         result[key] = {
+          ...original,
           value: isValEmpty ? null : val,
           status: isValEmpty ? 'missing' : 'corrected',
           isCorrected: true,
@@ -207,14 +216,29 @@ export default function ConfirmScreen() {
     });
   }, [activeFields]);
 
+  // 4b. Conflicting Transcript Phrases Review Gating (Prompt 5.1)
+  const unreviewedConflictFields = useMemo(() => {
+    return Object.keys(activeFields).filter((k) => {
+      const item = activeFields[k];
+      const hasConflicts = Array.isArray(item?.conflicting_phrases) && item.conflicting_phrases.length > 0;
+      const isResolved = Boolean(reviewedFields[k] || editedValues[k] !== undefined);
+      return hasConflicts && !isResolved;
+    });
+  }, [activeFields, reviewedFields, editedValues]);
+
+  const handleAcknowledgeConflict = (key) => {
+    // Explicit worker review acknowledgment clears conflict blocker
+    setReviewedFields((prev) => ({ ...prev, [key]: true }));
+  };
+
   // 5. Tap-to-edit Handlers (Save and Cancel)
   const handleStartEdit = (key, currentValue) => {
     setEditingFieldKey(key);
     setEditInputValue(currentValue || '');
   };
 
-  const handleSaveEdit = (key) => {
-    const trimmed = editInputValue.trim();
+  const handleSaveEdit = (key, value = editInputValue) => {
+    const trimmed = value.trim();
     // Record in editedValues without mutating extractedData
     setEditedValues((prev) => ({
       ...prev,
@@ -224,8 +248,6 @@ export default function ConfirmScreen() {
     // Mark field as reviewed (clears uncertain blocker)
     setReviewedFields((prev) => ({ ...prev, [key]: true }));
 
-    // Clear resolved blocker from unresolvedFields via isolated feature helper
-    setUnresolvedFields((prev) => clearFieldBlocker(prev, key));
     setEditingFieldKey(null);
   };
 
@@ -362,6 +384,9 @@ export default function ConfirmScreen() {
 
   // 9. Confirm & Save Record Action
   const handleConfirmAndSave = async () => {
+    // Immediate double-submit guard (Prompt 5.2 & 5.3)
+    if (dataState === 'saving') return;
+
     cancelSpeech();
 
     // Guard 1: Beneficiary name required
@@ -400,6 +425,12 @@ export default function ConfirmScreen() {
       return;
     }
 
+    // Guard 6b: Conflicting transcript phrases review (Prompt 5.1)
+    if (unreviewedConflictFields.length > 0) {
+      alert(`Please review the conflicting phrase for ${unreviewedConflictFields.join(', ')} before confirming.`);
+      return;
+    }
+
     setDataState('saving');
     setSaveError(null);
 
@@ -412,26 +443,8 @@ export default function ConfirmScreen() {
     });
 
     // Parse blood pressure into systolic & diastolic
-    let systolicBp = null;
-    let diastolicBp = null;
-    const bpString = confirmedFields.blood_pressure;
-    if (bpString && typeof bpString === 'string') {
-      const match = bpString.match(/(\d{2,3})\s*[\/byoverबटा]+\s*(\d{2,3})/i);
-      if (match) {
-        systolicBp = parseInt(match[1], 10);
-        diastolicBp = parseInt(match[2], 10);
-      }
-    }
-
-    // Parse weight into number
-    let weightKg = null;
-    const weightString = confirmedFields.maternal_weight;
-    if (weightString) {
-      const match = String(weightString).match(/(\d+(?:\.\d+)?)/);
-      if (match) {
-        weightKg = parseFloat(match[1]);
-      }
-    }
+    const bp = parseBloodPressure(confirmedFields.blood_pressure);
+    const weightKg = parseWeight(confirmedFields.maternal_weight);
 
     const servicesList = confirmedFields.services_given
       ? String(confirmedFields.services_given).split(',').map((s) => s.trim()).filter(Boolean)
@@ -466,8 +479,8 @@ export default function ConfirmScreen() {
         language: languageCode || 'en-IN',
         transcript: originalTranscript,
         observations: {
-          systolic_bp: systolicBp,
-          diastolic_bp: diastolicBp,
+          systolic_bp: bp?.systolic ?? null,
+          diastolic_bp: bp?.diastolic ?? null,
           weight_kg: weightKg,
           temperature_celsius: null,
           pregnancy_month: null,
@@ -484,11 +497,26 @@ export default function ConfirmScreen() {
       const result = await saveVisit(visitPayload);
       setDataState('confirmed');
       setSavedResult(result);
+      setIsTimeoutError(false);
       clearDraft();
     } catch (err) {
       setDataState('failed-to-save');
-      setSaveError(err.message || 'Failed to save visit record. Please retry.');
-      // Keep draft preserved in session storage on failure so it survives reload/retry (Prompt 3.3)
+      const isTimeout =
+        err.name === 'AbortError' ||
+        Boolean(err.isTimeout) ||
+        Boolean(
+          err.message &&
+            (err.message.toLowerCase().includes('timeout') ||
+             err.message.toLowerCase().includes('timed out') ||
+             err.message.toLowerCase().includes('504'))
+        );
+      setIsTimeoutError(isTimeout);
+      setSaveError(
+        isTimeout
+          ? 'Save timed out. The server outcome is unknown. Please check Beneficiary History before retrying to prevent duplicate records.'
+          : (err.message || 'Failed to save visit record. Please retry.')
+      );
+      // Keep draft preserved in session storage on failure so it survives reload/retry (Prompt 3.3 & 5.2)
       saveDraft({
         originalTranscript,
         language: languageCode,
@@ -521,11 +549,11 @@ export default function ConfirmScreen() {
             <h2 className="text-lg font-bold text-slate-900">{t('confirm_title')}</h2>
             {extractionMode === 'ai' || (!isDemoMode && extractionMode !== 'demo') ? (
               <span className="text-[10px] bg-purple-100 text-purple-900 border border-purple-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
-                🤖 Groq AI Assisted (Third-Party LLM • Fictional Data Only)
+                🤖 Groq AI Model (Transcript sent to an external AI service. Use fictional data only.)
               </span>
             ) : (
               <span className="text-[10px] bg-amber-100 text-amber-900 border border-amber-300 font-bold px-2 py-0.5 rounded-full shadow-xs">
-                ⚙️ Keyless Deterministic Mode (Fictional Data Only)
+                ⚙️ Deterministic Rules (Local extraction • Keyless mode • Fictional data only)
               </span>
             )}
           </div>
@@ -549,7 +577,9 @@ export default function ConfirmScreen() {
                 ? '❌ Failed to Save (Draft Preserved)'
                 : '📝 Draft (Reviewing)'}
             </span>
-            <p className="text-[11px] text-slate-500">{t('confirm_subtitle')}</p>
+            <p className="text-[11px] text-slate-500">
+              {t('confirm_subtitle')} (kept on this device only, in this browser session)
+            </p>
           </div>
         </div>
         <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
@@ -971,6 +1001,8 @@ export default function ConfirmScreen() {
                 onChangeEdit={setEditInputValue}
                 onSaveEdit={handleSaveEdit}
                 onCancelEdit={handleCancelEdit}
+                onAcknowledgeConflict={handleAcknowledgeConflict}
+                isConflictResolved={Boolean(reviewedFields.beneficiary_name || editedValues.beneficiary_name !== undefined)}
               />
 
               {/* Visit Type */}
@@ -986,6 +1018,8 @@ export default function ConfirmScreen() {
                 onChangeEdit={setEditInputValue}
                 onSaveEdit={handleSaveEdit}
                 onCancelEdit={handleCancelEdit}
+                onAcknowledgeConflict={handleAcknowledgeConflict}
+                isConflictResolved={Boolean(reviewedFields.visit_type || editedValues.visit_type !== undefined)}
               />
 
               {/* Visit Date (Date input) */}
@@ -1001,6 +1035,8 @@ export default function ConfirmScreen() {
                 onChangeEdit={setEditInputValue}
                 onSaveEdit={handleSaveEdit}
                 onCancelEdit={handleCancelEdit}
+                onAcknowledgeConflict={handleAcknowledgeConflict}
+                isConflictResolved={Boolean(reviewedFields.visit_date || editedValues.visit_date !== undefined)}
               />
 
               {/* Blood Pressure */}
@@ -1016,6 +1052,8 @@ export default function ConfirmScreen() {
                 onChangeEdit={setEditInputValue}
                 onSaveEdit={handleSaveEdit}
                 onCancelEdit={handleCancelEdit}
+                onAcknowledgeConflict={handleAcknowledgeConflict}
+                isConflictResolved={Boolean(reviewedFields.blood_pressure || editedValues.blood_pressure !== undefined)}
               />
 
               {/* Maternal Weight */}
@@ -1031,6 +1069,8 @@ export default function ConfirmScreen() {
                 onChangeEdit={setEditInputValue}
                 onSaveEdit={handleSaveEdit}
                 onCancelEdit={handleCancelEdit}
+                onAcknowledgeConflict={handleAcknowledgeConflict}
+                isConflictResolved={Boolean(reviewedFields.maternal_weight || editedValues.maternal_weight !== undefined)}
               />
 
               {/* Services Given */}
@@ -1046,6 +1086,8 @@ export default function ConfirmScreen() {
                 onChangeEdit={setEditInputValue}
                 onSaveEdit={handleSaveEdit}
                 onCancelEdit={handleCancelEdit}
+                onAcknowledgeConflict={handleAcknowledgeConflict}
+                isConflictResolved={Boolean(reviewedFields.services_given || editedValues.services_given !== undefined)}
               />
 
               {/* Next Follow-up Date (Date input) */}
@@ -1061,6 +1103,8 @@ export default function ConfirmScreen() {
                 onChangeEdit={setEditInputValue}
                 onSaveEdit={handleSaveEdit}
                 onCancelEdit={handleCancelEdit}
+                onAcknowledgeConflict={handleAcknowledgeConflict}
+                isConflictResolved={Boolean(reviewedFields.next_follow_up_date || editedValues.next_follow_up_date !== undefined)}
               />
             </div>
           )}
@@ -1092,12 +1136,12 @@ export default function ConfirmScreen() {
             </p>
           </div>
 
-          {/* 9b. Save Failure Card with Preserved Draft (Prompt 2.5, Prompt 3.3) */}
+          {/* 9b. Save Failure Card with Preserved Draft (Prompt 2.5, Prompt 3.3, Prompt 5.3) */}
           {dataState === 'failed-to-save' && (
             <div className="space-y-2 animate-fadeIn">
               <ErrorMessage
-                title="Save Failed (State: failed-to-save)"
-                message={saveError || 'Connection to health record backend failed.'}
+                title="Visit Not Saved (State: failed-to-save)"
+                message={saveError || 'Connection to health record backend failed. This visit is not saved and offline mode is not available.'}
                 onRetry={handleConfirmAndSave}
                 retryLabel="🔄 Retry Save"
                 isServerDown={
@@ -1107,6 +1151,34 @@ export default function ConfirmScreen() {
                    saveError.toLowerCase().includes('network'))
                 }
               />
+              <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 space-y-1">
+                <p className="font-bold flex items-center gap-1.5">
+                  <span>💾</span> Draft Kept On This Device Only
+                </p>
+                <p className="text-[11px] text-amber-900 leading-relaxed">
+                  Your visit draft is kept on this device only, in this browser session. It is not saved on the server. The visit is not saved and offline mode is not available.
+                </p>
+              </div>
+
+              {/* Timeout Outcome Unknown Warning & History Check (Prompt 5.2) */}
+              {isTimeoutError && (
+                <div className="p-3.5 bg-amber-100/80 border-2 border-amber-500 rounded-xl space-y-2 text-xs animate-fadeIn">
+                  <p className="font-bold text-amber-950 flex items-center gap-1.5">
+                    <span>⚠️</span> Outcome Unknown (Save Request Timed Out)
+                  </p>
+                  <p className="text-[11px] text-amber-900 leading-relaxed">
+                    The server did not respond in time. The visit may or may not have been committed to the database.
+                    Please check Beneficiary History before retrying to prevent duplicate visits.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate(selectedBeneficiaryId ? `/beneficiary/${selectedBeneficiaryId}` : '/')}
+                    className="w-full bg-amber-800 hover:bg-amber-900 text-white font-bold py-2.5 px-3 rounded-xl text-xs transition-colors shadow-xs min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-amber-600"
+                  >
+                    📋 Check Beneficiary History First
+                  </button>
+                </div>
+              )}
               <div className="flex justify-end">
                 <button
                   type="button"
@@ -1125,6 +1197,11 @@ export default function ConfirmScreen() {
             <button
               type="button"
               onClick={handleConfirmAndSave}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && dataState === 'saving') {
+                  e.preventDefault();
+                }
+              }}
               disabled={
                 loading ||
                 dataState === 'saving' ||
@@ -1134,7 +1211,8 @@ export default function ConfirmScreen() {
                 (matchingBeneficiaries.length > 0 && !selectedBeneficiaryId && !isExplicitNewBeneficiary) ||
                 !isBeneficiaryConfirmed ||
                 unreviewedUncertainFields.length > 0 ||
-                unresolvedFields.length > 0
+                unresolvedFields.length > 0 ||
+                unreviewedConflictFields.length > 0
               }
               className={`w-full flex items-center justify-center font-bold py-3.5 px-4 rounded-xl text-xs min-h-[48px] shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:ring-offset-1 ${
                 dataState === 'saving'
@@ -1150,6 +1228,8 @@ export default function ConfirmScreen() {
                   : !isBeneficiaryConfirmed
                   ? 'bg-indigo-700 hover:bg-indigo-800 text-white cursor-pointer'
                   : unreviewedUncertainFields.length > 0
+                  ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
+                  : unreviewedConflictFields.length > 0
                   ? 'bg-amber-600 hover:bg-amber-700 text-white cursor-pointer'
                   : 'bg-emerald-700 hover:bg-emerald-800 text-white disabled:opacity-40 disabled:cursor-not-allowed'
               }`}
@@ -1168,6 +1248,8 @@ export default function ConfirmScreen() {
                 ? '☑️ Confirm Beneficiary Identity Above Before Saving'
                 : unreviewedUncertainFields.length > 0
                 ? `⚠️ Review Uncertain Field (${unreviewedUncertainFields[0]}) Before Saving`
+                : unreviewedConflictFields.length > 0
+                ? `⚠️ Review Conflicting Field (${unreviewedConflictFields[0]}) Before Saving`
                 : t('btn_confirm_save')}
             </button>
 
@@ -1200,14 +1282,22 @@ export default function ConfirmScreen() {
 }
 
 /**
- * FieldRow Component with Inline Tap-to-Edit
- * PROMPT 2.3 REQUIREMENTS:
+ * FieldRow Component with Inline Tap-to-Edit & Additive Evidence Display
+ * PROMPT 2.3 & PROMPT 5.1 REQUIREMENTS:
  * - Marked "corrected by worker" when edited.
  * - Reviewing an uncertain field clears its uncertain status in UI state.
  * - Missing values are shown as 'Not stated'; never 0 or a fabricated guess.
- * - Cancelling leaves the old value untouched.
+ * - Additive evidence: shows supporting phrase & rule/groq source when present; unchanged when absent.
+ * - Conflicting phrases alert: blocks confirm step until worker reviews or acknowledges.
+ * - Zero confidence numbers or scores.
  */
-function FieldRow({
+function evidenceSourceLabel(source) {
+  if (source === 'groq' || source === 'ai') return 'Groq AI';
+  if (source === 'deterministic' || source === 'rule') return 'Deterministic rules';
+  return null;
+}
+
+export function FieldRow({
   fieldKey,
   label,
   fieldData,
@@ -1219,13 +1309,20 @@ function FieldRow({
   onChangeEdit,
   onSaveEdit,
   onCancelEdit,
+  onAcknowledgeConflict,
+  isConflictResolved = false,
 }) {
+  const [showEvidenceDetails, setShowEvidenceDetails] = useState(false);
   const value = fieldData?.value;
   const status = fieldData?.status || (value ? 'stated' : 'missing');
   const isCorrected = fieldData?.isCorrected || status === 'corrected';
   const isMissing = status === 'missing' || value === null || value === undefined || value === '';
   const isUncertain = status === 'uncertain';
   const originalValue = fieldData?.originalValue;
+  const evidence = fieldData?.evidence;
+  const evidenceEntries = fieldData?.evidence_entries || (evidence ? [{ quote: evidence, source: fieldData?.source }] : []);
+  const conflictingPhrases = Array.isArray(fieldData?.conflicting_phrases) ? fieldData.conflicting_phrases : [];
+  const hasConflicts = conflictingPhrases.length > 0;
 
   if (isEditing) {
     return (
@@ -1248,6 +1345,11 @@ function FieldRow({
           autoFocus
           className="w-full text-xs p-3 min-h-[44px] border border-emerald-400 rounded-xl bg-white text-slate-800 focus:ring-2 focus:ring-emerald-500 font-sans shadow-xs"
         />
+        {evidence && (
+          <p className="text-[10px] text-slate-600 italic bg-white/90 p-2 rounded-lg border border-emerald-200">
+            Supporting transcript evidence: &ldquo;{evidence}&rdquo;
+          </p>
+        )}
         <div className="flex gap-2 justify-end pt-1">
           <button
             type="button"
@@ -1270,70 +1372,173 @@ function FieldRow({
 
   return (
     <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onStartEdit(fieldKey, value)}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onStartEdit(fieldKey, value);
-        }
-      }}
-      aria-label={`${label}: ${isMissing ? 'Not stated' : value}. Tap to edit.`}
-      className={`p-3 rounded-xl flex justify-between items-center cursor-pointer transition-colors group border min-h-[48px] focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+      className={`p-3 rounded-xl transition-colors border space-y-2 ${
         isCorrected
-          ? 'bg-blue-50/70 hover:bg-blue-100/70 border-blue-200'
+          ? 'bg-blue-50/70 border-blue-200'
+          : hasConflicts && !isConflictResolved
+          ? 'bg-amber-50/90 border-amber-400 shadow-2xs'
           : isUncertain
-          ? 'bg-amber-50/80 hover:bg-amber-100/80 border-amber-300'
+          ? 'bg-amber-50/80 border-amber-300'
           : 'bg-slate-50 hover:bg-slate-100 border-transparent'
       }`}
-      title="Tap or press Enter to review/edit this field"
     >
-      <div className="flex items-center gap-1.5 shrink-0">
-        <span className="text-slate-700 font-semibold">{label}:</span>
-        <span className="opacity-0 group-hover:opacity-100 group-focus:opacity-100 text-slate-400 text-xs transition-opacity">
-          ✏️
-        </span>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => onStartEdit(fieldKey, value)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onStartEdit(fieldKey, value);
+          }
+        }}
+        aria-label={`${label}: ${isMissing ? 'Not stated' : value}. Tap to edit.`}
+        className="flex justify-between items-center cursor-pointer group min-h-[44px] focus:outline-none focus:ring-2 focus:ring-emerald-600 rounded-lg p-1 -m-1"
+        title="Tap or press Enter to review/edit this field"
+      >
+        <div className="flex items-center gap-1.5 shrink-0">
+          <span className="text-slate-700 font-semibold">{label}:</span>
+          <span className="opacity-0 group-hover:opacity-100 group-focus:opacity-100 text-slate-400 text-xs transition-opacity">
+            ✏️
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-end gap-1.5 text-right min-w-0">
+          <div>
+            {isMissing ? (
+              <span className="italic text-slate-400 text-[11px] bg-slate-200/60 px-2 py-0.5 rounded">
+                Not stated
+              </span>
+            ) : (
+              <span className="font-semibold text-slate-800 text-xs break-words">
+                {value}
+              </span>
+            )}
+
+            {isCorrected && originalValue !== undefined && originalValue !== value && (
+              <p className="text-[10px] text-slate-400 italic">
+                Original: {originalValue || 'Not stated'}
+              </p>
+            )}
+          </div>
+
+          {/* Status Badge */}
+          <span
+            className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider shrink-0 ${
+              isCorrected
+                ? 'bg-blue-100 text-blue-900 border border-blue-300'
+                : hasConflicts && !isConflictResolved
+                ? 'bg-amber-200 text-amber-950 border border-amber-400'
+                : status === 'stated'
+                ? 'bg-emerald-100 text-emerald-800'
+                : status === 'uncertain'
+                ? 'bg-amber-200 text-amber-900 border border-amber-400'
+                : 'bg-slate-200 text-slate-600'
+            }`}
+          >
+            {isCorrected
+              ? '✏️ Corrected by worker'
+              : hasConflicts && !isConflictResolved
+              ? '⚠️ Conflict'
+              : status === 'stated'
+              ? (evidence ? 'Extracted, please verify' : 'stated')
+              : status === 'uncertain'
+              ? '⚠️ uncertain'
+              : status}
+          </span>
+        </div>
       </div>
 
-      <div className="flex flex-wrap items-center justify-end gap-1.5 text-right min-w-0">
-        <div>
-          {isMissing ? (
-            <span className="italic text-slate-400 text-[11px] bg-slate-200/60 px-2 py-0.5 rounded">
-              Not stated
+      {/* Additive Evidence Snippet (Prompt 5.1: quoted phrase & rule/groq source) */}
+      {evidenceEntries.map(({ quote, source }, index) => (
+        <div key={JSON.stringify([quote, source])} className="pt-1.5 border-t border-slate-200/60 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-[10px] text-slate-500 font-medium">Evidence:</span>
+            <span className="italic text-slate-700 bg-white/90 border border-slate-200 rounded px-1.5 py-0.5 text-[10px] truncate max-w-[220px]">
+              &ldquo;{quote}&rdquo;
             </span>
-          ) : (
-            <span className="font-semibold text-slate-800 text-xs break-words">
-              {value}
-            </span>
-          )}
+            {isCorrected && (
+              <span className="text-[9px] text-slate-400 italic">
+                (original extraction)
+              </span>
+            )}
+          </div>
 
-          {isCorrected && originalValue !== undefined && originalValue !== value && (
-            <p className="text-[10px] text-slate-400 italic">
-              Original: {originalValue || 'Not stated'}
+          <div className="flex items-center gap-1 shrink-0">
+            {evidenceSourceLabel(source) && (
+              <span className="text-[9px] bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
+                {evidenceSourceLabel(source)}
+              </span>
+            )}
+            {index === 0 && <button
+              type="button"
+              onClick={() => setShowEvidenceDetails((prev) => !prev)}
+              aria-label={`Toggle evidence info for ${label}`}
+              className="text-[11px] text-slate-500 hover:text-slate-800 px-1.5 py-0.5 rounded hover:bg-slate-200/60 min-h-[36px] flex items-center"
+              title="Toggle full evidence quote"
+            >
+              ℹ️
+            </button>}
+          </div>
+        </div>
+      ))}
+
+      {/* Expanded Evidence Details Card */}
+      {showEvidenceDetails && evidence && (
+        <div className="p-2.5 bg-white border border-slate-300 rounded-lg text-[11px] space-y-1 text-slate-700 animate-fadeIn">
+          <p className="font-semibold text-slate-900">
+            Supporting Transcript Snippet:
+          </p>
+          {evidenceEntries.map(({ quote, source }) => (
+            <p key={JSON.stringify([quote, source])} className="italic text-slate-800 bg-slate-50 p-2 rounded border border-slate-200 leading-relaxed">
+              &ldquo;{quote}&rdquo; {evidenceSourceLabel(source)}
+            </p>
+          ))}
+        </div>
+      )}
+
+      {/* Conflicting Transcript Phrases Warning Card (Prompt 5.1: Blocks confirm step until reviewed) */}
+      {hasConflicts && (
+        <div className="p-2.5 bg-amber-100/90 border border-amber-300 rounded-xl space-y-1.5 text-xs text-amber-950 animate-fadeIn">
+          <div className="flex items-center justify-between">
+            <p className="font-bold flex items-center gap-1 text-[11px] text-amber-900">
+              <span>⚠️</span> Conflicting Spoken Value Detected:
+            </p>
+            <span className="text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-amber-200 text-amber-950">
+              {isConflictResolved ? '✓ Reviewed' : 'Review Required'}
+            </span>
+          </div>
+          <ul className="list-disc list-inside text-[11px] text-amber-900 space-y-0.5">
+            {conflictingPhrases.map((phrase, idx) => (
+              <li key={idx} className="italic">&ldquo;{phrase}&rdquo;</li>
+            ))}
+          </ul>
+          {!isConflictResolved ? (
+            <div className="flex gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => onStartEdit(fieldKey, value)}
+                className="flex-1 bg-amber-800 hover:bg-amber-900 text-white font-bold py-1.5 px-2.5 rounded-lg text-[11px] min-h-[38px] flex items-center justify-center transition-colors shadow-2xs"
+              >
+                ✏️ Correct Value
+              </button>
+              {onAcknowledgeConflict && (
+                <button
+                  type="button"
+                  onClick={() => onAcknowledgeConflict(fieldKey)}
+                  className="flex-1 bg-white hover:bg-amber-50 text-amber-950 border border-amber-400 font-bold py-1.5 px-2.5 rounded-lg text-[11px] min-h-[38px] flex items-center justify-center transition-colors shadow-2xs"
+                >
+                  ✓ Confirm As Stated
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="text-[10px] text-emerald-800 font-bold pt-0.5">
+              ✓ Conflict reviewed and acknowledged by worker.
             </p>
           )}
         </div>
-
-        {/* Status Badge */}
-        <span
-          className={`text-[10px] px-2 py-0.5 rounded font-bold uppercase tracking-wider shrink-0 ${
-            isCorrected
-              ? 'bg-blue-100 text-blue-900 border border-blue-300'
-              : status === 'stated'
-              ? 'bg-emerald-100 text-emerald-800'
-              : status === 'uncertain'
-              ? 'bg-amber-200 text-amber-900 border border-amber-400'
-              : 'bg-slate-200 text-slate-600'
-          }`}
-        >
-          {isCorrected
-            ? '✏️ Corrected by worker'
-            : status === 'uncertain'
-            ? '⚠️ uncertain'
-            : status}
-        </span>
-      </div>
+      )}
     </div>
   );
 }

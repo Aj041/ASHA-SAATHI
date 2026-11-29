@@ -216,10 +216,10 @@ export default function RecordScreen() {
           </div>
         )}
 
-        {/* Live Audio Level Meter */}
+        {/* Live Audio Level Meter (Prompt 5.3: Label as microphone activity only) */}
         <div className="max-w-xs mx-auto space-y-1">
           <div className="flex justify-between text-[10px] text-slate-500 font-medium">
-            <span>Microphone Sound Level:</span>
+            <span>Microphone Activity:</span>
             <span className="font-mono">{audioLevel > 0 ? `${audioLevel}% 🟢` : '0%'}</span>
           </div>
           <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden border border-slate-200">
@@ -228,11 +228,14 @@ export default function RecordScreen() {
               style={{ width: `${Math.max(audioLevel, isListening ? 8 : 0)}%` }}
             />
           </div>
+          <p className="text-[10px] text-slate-400 italic">
+            Microphone activity only. It does not recognise speech.
+          </p>
         </div>
 
-        {/* Audio Privacy & Demo Notice (Prompt 2.1 requirement) */}
+        {/* Audio Privacy & Speech Dependent Notice (Prompt 5.3 requirement) */}
         <p className="text-[11px] text-slate-500 max-w-xs mx-auto bg-slate-50 border border-slate-200 rounded-lg p-2 leading-relaxed">
-          🔒 <strong>Privacy Notice:</strong> Voice may be processed by your browser's speech service. Use fictional data only in the demo.
+          🔒 <strong>Notice:</strong> Speech recognition depends on your browser, device and network. You can always type the transcript. Use fictional data only in the demo.
         </p>
 
         {/* Interim / Streaming Speech Result */}
@@ -328,6 +331,9 @@ export default function RecordScreen() {
           placeholder="Spoken words will appear here in real-time, or you can type/paste notes directly..."
           className="w-full text-xs p-3 border border-slate-300 rounded-lg bg-slate-50 text-slate-700 focus:bg-white focus:ring-2 focus:ring-emerald-500 leading-relaxed font-sans"
         />
+        <p className="text-[10px] text-slate-400">
+          Draft is kept on this device only, in this browser session.
+        </p>
 
         {/* Continue, Cancel & Delete Draft Buttons (Prompt 3.3) */}
         <div className="pt-1 flex flex-col gap-2">

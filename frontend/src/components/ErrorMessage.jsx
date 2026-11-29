@@ -51,7 +51,7 @@ export default function ErrorMessage({
 
       {isServerDown && (
         <div className="p-2 bg-red-100/70 border border-red-200 rounded-lg text-[10px] text-red-950 font-medium">
-          ℹ️ The server is currently unreachable. No data has been saved. Your draft is preserved in this session.
+          ℹ️ The server is currently unreachable. The visit is NOT saved and offline mode is not available. Your draft is kept on this device only, in this browser session. It is not saved on the server.
         </div>
       )}
 
