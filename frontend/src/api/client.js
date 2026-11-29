@@ -141,31 +141,78 @@ function normalizeExtractResponse(res) {
   // Build unified fields view model
   const fields = {};
 
+  // Prompt 5.1: Additive helpers to parse optional evidence and conflicting phrases
+  const getEvidence = (key, canonicalKeys = []) => {
+    const keys = [key, ...canonicalKeys];
+    for (const k of keys) {
+      if (res.evidence?.[k]?.phrase) return res.evidence[k].phrase;
+      if (typeof res.evidence?.[k] === 'string') return res.evidence[k];
+      if (data.evidence?.[k]?.phrase) return data.evidence[k].phrase;
+      if (typeof data.evidence?.[k] === 'string') return data.evidence[k];
+    }
+    return null;
+  };
+
+  const getSource = (key, canonicalKeys = []) => {
+    const keys = [key, ...canonicalKeys];
+    for (const k of keys) {
+      if (res.evidence?.[k]?.source) return res.evidence[k].source;
+      if (data.evidence?.[k]?.source) return data.evidence[k].source;
+    }
+    return res.mode === 'ai' ? 'groq' : 'rule';
+  };
+
+  const getConflicts = (key, canonicalKeys = []) => {
+    const keys = [key, ...canonicalKeys];
+    for (const k of keys) {
+      if (Array.isArray(res.evidence?.[k]?.conflicting_phrases)) return res.evidence[k].conflicting_phrases;
+      if (Array.isArray(res.conflicting_phrases?.[k])) return res.conflicting_phrases[k];
+      if (Array.isArray(res.conflicts?.[k])) return res.conflicts[k];
+      if (Array.isArray(data.conflicting_phrases?.[k])) return data.conflicting_phrases[k];
+      if (Array.isArray(data.conflicts?.[k])) return data.conflicts[k];
+    }
+    return [];
+  };
+
+  const attachEvidence = (target, key, canonicalKeys = []) => {
+    const ev = getEvidence(key, canonicalKeys);
+    const conf = getConflicts(key, canonicalKeys);
+    if (ev) {
+      target.evidence = ev;
+      target.source = getSource(key, canonicalKeys);
+    }
+    if (conf && conf.length > 0) {
+      target.conflicting_phrases = conf;
+    }
+    return target;
+  };
+
   // 1. Beneficiary Name
-  fields.beneficiary_name = {
+  fields.beneficiary_name = attachEvidence({
     value: data.beneficiary_name ?? null,
     status: statuses['beneficiary_name'] || (data.beneficiary_name ? 'stated' : 'missing'),
-  };
+  }, 'beneficiary_name');
 
   // 2. Beneficiary Category & Visit Type (Backend schema field is 'category', nullable)
   const categoryVal = data.category ?? null;
-  fields.category = {
+  fields.category = attachEvidence({
     value: categoryVal,
     status: statuses['category'] || (categoryVal ? 'stated' : 'missing'),
-  };
+  }, 'category');
+
   const visitTypeVal =
     data.visit_type ||
     (categoryVal ? (categoryVal === 'pregnant' ? 'ANC (Pregnant)' : categoryVal) : null);
-  fields.visit_type = {
+  fields.visit_type = attachEvidence({
     value: visitTypeVal,
     status: statuses['category'] || statuses['visit_type'] || (visitTypeVal ? 'stated' : 'missing'),
-  };
+  }, 'visit_type', ['category']);
 
   // 3. Visit Date
-  fields.visit_date = {
+  fields.visit_date = attachEvidence({
     value: data.visit_date || new Date().toISOString().split('T')[0],
     status: statuses['visit_date'] || 'stated',
-  };
+  }, 'visit_date');
 
   // 4. Blood Pressure (handle flat string or observations.systolic_bp / diastolic_bp)
   let bpVal = data.blood_pressure ?? null;
@@ -174,10 +221,10 @@ function normalizeExtractResponse(res) {
     bpVal = `${data.observations.systolic_bp}/${data.observations.diastolic_bp}`;
     bpStatus = statuses['observations.systolic_bp'] || 'stated';
   }
-  fields.blood_pressure = {
+  fields.blood_pressure = attachEvidence({
     value: bpVal,
     status: bpVal ? bpStatus : 'missing',
-  };
+  }, 'blood_pressure', ['observations.systolic_bp', 'observations.diastolic_bp']);
 
   // 5. Maternal Weight (handle flat string or observations.weight_kg)
   let weightVal = data.maternal_weight ?? null;
@@ -186,10 +233,10 @@ function normalizeExtractResponse(res) {
     weightVal = `${data.observations.weight_kg} kg`;
     weightStatus = statuses['observations.weight_kg'] || 'stated';
   }
-  fields.maternal_weight = {
+  fields.maternal_weight = attachEvidence({
     value: weightVal,
     status: weightVal ? weightStatus : 'missing',
-  };
+  }, 'maternal_weight', ['observations.weight_kg']);
 
   // 6. Services & Supplies (handle flat string or services array)
   let servicesVal = data.services_given ?? null;
@@ -198,10 +245,10 @@ function normalizeExtractResponse(res) {
     servicesVal = data.services.join(', ');
     servicesStatus = statuses['services'] || 'stated';
   }
-  fields.services_given = {
+  fields.services_given = attachEvidence({
     value: servicesVal,
     status: servicesVal ? servicesStatus : 'missing',
-  };
+  }, 'services_given', ['services']);
 
   // 7. Next Follow-up Date (handle flat string or followups array)
   let nextFollowupVal = data.next_follow_up_date ?? null;
@@ -210,10 +257,10 @@ function normalizeExtractResponse(res) {
     nextFollowupVal = data.followups[0].due_date;
     nextFollowupStatus = statuses['followups'] || 'stated';
   }
-  fields.next_follow_up_date = {
+  fields.next_follow_up_date = attachEvidence({
     value: nextFollowupVal,
     status: nextFollowupVal ? nextFollowupStatus : 'missing',
-  };
+  }, 'next_follow_up_date', ['followups']);
 
   return {
     ...res,
@@ -263,6 +310,22 @@ export async function extractVisit(transcript, language = 'hi-IN') {
         fields.blood_pressure = { value: fields.blood_pressure?.value || '120/80', status: 'uncertain' };
       }
     }
+
+    // Prompt 5.1: Mock evidence and conflict support
+    if (fields.beneficiary_name?.value) {
+      fields.beneficiary_name.evidence = `${fields.beneficiary_name.value} ka visit kiya`;
+      fields.beneficiary_name.source = 'rule';
+    }
+    if (fields.blood_pressure?.value) {
+      fields.blood_pressure.evidence = `BP ${fields.blood_pressure.value} normal tha`;
+      fields.blood_pressure.source = 'rule';
+      fields.blood_pressure.conflicting_phrases = ['actually BP 124/82'];
+    }
+    if (fields.maternal_weight?.value) {
+      fields.maternal_weight.evidence = `wazan ${fields.maternal_weight.value}`;
+      fields.maternal_weight.source = 'rule';
+    }
+    // visit_date deliberately left without evidence to test additive behavior (one with none)
 
     return {
       ...parsed,
