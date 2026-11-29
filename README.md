@@ -195,6 +195,7 @@ All supporting project documentation, scripts, and evaluation checklists are loc
 | [**Docs/RECORDING_CHECKLIST.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/RECORDING_CHECKLIST.md) | Step-by-step video recording guide, timing ($\le$ 3:00) check, and YouTube visibility settings. |
 | [**Docs/REPO_CHECK.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/REPO_CHECK.md) | Repository hygiene audit, 0-secrets verification, and code volume (~6,918 lines of frontend code). |
 | [**Docs/SUBMISSION_CHECKLIST.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/SUBMISSION_CHECKLIST.md) | 20-point pre-submission sign-off checklist for Person 1 and Person 2. |
+| [**Docs/FINAL_CHECK.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/FINAL_CHECK.md) | Comprehensive 30-minute end-to-end and extraction safety checklist on Docker port 3000. |
 | [**Docs/DAY2_CHECK.md**](file:///Users/sukruthasrigadde/stuff/ASHA-SAATHI/Docs/DAY2_CHECK.md) | Integration test scenarios across code-mixed transcripts and edge cases. |
 
 ---
