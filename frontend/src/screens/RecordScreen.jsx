@@ -331,6 +331,9 @@ export default function RecordScreen() {
           placeholder="Spoken words will appear here in real-time, or you can type/paste notes directly..."
           className="w-full text-xs p-3 border border-slate-300 rounded-lg bg-slate-50 text-slate-700 focus:bg-white focus:ring-2 focus:ring-emerald-500 leading-relaxed font-sans"
         />
+        <p className="text-[10px] text-slate-400">
+          Draft is kept on this device only, in this browser session.
+        </p>
 
         {/* Continue, Cancel & Delete Draft Buttons (Prompt 3.3) */}
         <div className="pt-1 flex flex-col gap-2">

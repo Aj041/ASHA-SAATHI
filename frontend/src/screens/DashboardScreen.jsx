@@ -63,8 +63,11 @@ export default function DashboardScreen() {
     }
   }, [t]);
 
-  // Handle Mark Completed Action (Prompt 2.6)
+  // Handle Mark Completed Action (Prompt 2.6 & Prompt 5.2)
   const handleMarkCompleted = async (followupId) => {
+    // Immediate double-tap guard (Prompt 5.2)
+    if (completingFollowupId !== null) return;
+
     setCompletingFollowupId(followupId);
     setFollowupActionError(null);
     try {
@@ -207,9 +210,13 @@ export default function DashboardScreen() {
               <span>📝</span> In-Progress Visit Draft Found
             </span>
             <span className="text-[10px] bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded uppercase tracking-wider">
-              Draft Preserved
+              Kept On This Device Only
             </span>
           </div>
+
+          <p className="text-[10px] text-amber-800">
+            Unsaved draft kept on this device only, in this browser session.
+          </p>
 
           <p className="text-[11px] text-amber-900 line-clamp-2 italic">
             "{activeDraft.originalTranscript || activeDraft.displayedTranscript || 'Structured household visit draft'}"
@@ -494,7 +501,12 @@ export default function DashboardScreen() {
                     <button
                       type="button"
                       onClick={() => handleMarkCompleted(task.id)}
-                      disabled={completingFollowupId === task.id}
+                      onKeyDown={(e) => {
+                        if ((e.key === 'Enter' || e.key === ' ') && completingFollowupId !== null) {
+                          e.preventDefault();
+                        }
+                      }}
+                      disabled={completingFollowupId !== null}
                       aria-label={`Mark follow-up for ${task.beneficiary_name} completed`}
                       className="text-xs font-bold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 px-3 py-2 rounded-lg min-h-[44px] transition-colors shadow-xs flex items-center gap-1 focus:outline-none focus:ring-2 focus:ring-emerald-600"
                       title="Mark this follow-up completed"

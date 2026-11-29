@@ -68,9 +68,10 @@ export default function ConfirmScreen() {
   const [editedValues, setEditedValues] = useState({});       // { [fieldKey]: workerCorrectedValue }
   const [reviewedFields, setReviewedFields] = useState({});   // { [fieldKey]: true }
 
-  // Screen UI State (Prompt 2.5: draft, saving, confirmed, failed-to-save)
+  // Screen UI State (Prompt 2.5 & Prompt 5.2: draft, saving, confirmed, failed-to-save)
   const [dataState, setDataState] = useState('draft'); // 'draft' | 'saving' | 'confirmed' | 'failed-to-save'
   const [saveError, setSaveError] = useState(null);
+  const [isTimeoutError, setIsTimeoutError] = useState(false);
   const [savedResult, setSavedResult] = useState(null);
   const [editingFieldKey, setEditingFieldKey] = useState(null);
   const [editInputValue, setEditInputValue] = useState('');
@@ -487,11 +488,26 @@ export default function ConfirmScreen() {
       const result = await saveVisit(visitPayload);
       setDataState('confirmed');
       setSavedResult(result);
+      setIsTimeoutError(false);
       clearDraft();
     } catch (err) {
       setDataState('failed-to-save');
-      setSaveError(err.message || 'Failed to save visit record. Please retry.');
-      // Keep draft preserved in session storage on failure so it survives reload/retry (Prompt 3.3)
+      const isTimeout =
+        err.name === 'AbortError' ||
+        Boolean(err.isTimeout) ||
+        Boolean(
+          err.message &&
+            (err.message.toLowerCase().includes('timeout') ||
+             err.message.toLowerCase().includes('timed out') ||
+             err.message.toLowerCase().includes('504'))
+        );
+      setIsTimeoutError(isTimeout);
+      setSaveError(
+        isTimeout
+          ? 'Save timed out. The server outcome is unknown. Please check Beneficiary History before retrying to prevent duplicate records.'
+          : (err.message || 'Failed to save visit record. Please retry.')
+      );
+      // Keep draft preserved in session storage on failure so it survives reload/retry (Prompt 3.3 & 5.2)
       saveDraft({
         originalTranscript,
         language: languageCode,
@@ -552,7 +568,9 @@ export default function ConfirmScreen() {
                 ? '❌ Failed to Save (Draft Preserved)'
                 : '📝 Draft (Reviewing)'}
             </span>
-            <p className="text-[11px] text-slate-500">{t('confirm_subtitle')}</p>
+            <p className="text-[11px] text-slate-500">
+              {t('confirm_subtitle')} (kept on this device only, in this browser session)
+            </p>
           </div>
         </div>
         <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
@@ -1118,6 +1136,26 @@ export default function ConfirmScreen() {
                   Your visit draft is kept on this device only, in this browser session. It is not saved on the server. The visit is not saved and offline mode is not available.
                 </p>
               </div>
+
+              {/* Timeout Outcome Unknown Warning & History Check (Prompt 5.2) */}
+              {isTimeoutError && (
+                <div className="p-3.5 bg-amber-100/80 border-2 border-amber-500 rounded-xl space-y-2 text-xs animate-fadeIn">
+                  <p className="font-bold text-amber-950 flex items-center gap-1.5">
+                    <span>⚠️</span> Outcome Unknown (Save Request Timed Out)
+                  </p>
+                  <p className="text-[11px] text-amber-900 leading-relaxed">
+                    The server did not respond in time. The visit may or may not have been committed to the database.
+                    Please check Beneficiary History before retrying to prevent duplicate visits.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate(selectedBeneficiaryId ? `/beneficiary/${selectedBeneficiaryId}` : '/')}
+                    className="w-full bg-amber-800 hover:bg-amber-900 text-white font-bold py-2.5 px-3 rounded-xl text-xs transition-colors shadow-xs min-h-[44px] flex items-center justify-center focus:outline-none focus:ring-2 focus:ring-amber-600"
+                  >
+                    📋 Check Beneficiary History First
+                  </button>
+                </div>
+              )}
               <div className="flex justify-end">
                 <button
                   type="button"
@@ -1136,6 +1174,11 @@ export default function ConfirmScreen() {
             <button
               type="button"
               onClick={handleConfirmAndSave}
+              onKeyDown={(e) => {
+                if ((e.key === 'Enter' || e.key === ' ') && dataState === 'saving') {
+                  e.preventDefault();
+                }
+              }}
               disabled={
                 loading ||
                 dataState === 'saving' ||
