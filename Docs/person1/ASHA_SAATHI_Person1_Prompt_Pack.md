@@ -63,6 +63,9 @@ LOCKED DECISIONS
 - Demo uses fictional data only. The app must work without any API key and clearly label demo mode.
 - Languages come only from src/config/languages.js.
 - Feature freeze is the evening of 29 November. After that: bug fixes only.
+- Evidence display is additive and optional: if the backend returns no evidence for a field, the screen looks exactly as before. No confidence scores. Evidence text is displayed only, never logged and never included in error messages.
+- The audio level meter shows microphone activity only. It is not speech recognition and must be labelled that way.
+- Authentication, offline sync, PostgreSQL and dedicated speech services are out of scope until after submission. Never imply the app supports them or is ready for real patient data.
 
 CONSTRAINTS
 - Free tier and open source only. No paid services without my approval.
