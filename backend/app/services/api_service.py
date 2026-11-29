@@ -8,8 +8,13 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from uuid import uuid4
 
+from pydantic import ValidationError
+
 from app.database.db import get_db
-from app.models import ConfirmedVisitRequest, ExtractionResponse, FollowupStatus, FollowupStatusUpdate
+from app.models import (
+    ConfirmedVisitRequest, ExtractionResponse, FollowupStatus, FollowupStatusUpdate,
+    VisitCreateResponse,
+)
 
 
 class DraftError(Exception):
@@ -40,8 +45,11 @@ def create_extraction_draft(request, response: ExtractionResponse) -> str:
     now = _utcnow()
     draft_id = str(uuid4())
     with get_db() as db:
-        db.execute("DELETE FROM extraction_drafts WHERE expires_at <= ? OR (consumed_at IS NOT NULL AND consumed_at < ?)",
-                   (now.isoformat(), (now - timedelta(days=7)).isoformat()))
+        db.execute(
+            """DELETE FROM extraction_drafts
+               WHERE (consumed_at IS NULL AND expires_at <= ?) OR consumed_at < ?""",
+            (now.isoformat(), (now - timedelta(days=7)).isoformat()),
+        )
         db.execute("""INSERT INTO extraction_drafts
             (draft_id, original_transcript, language, visit_date, extracted_data, unresolved_fields,
              mode, created_at, expires_at)
@@ -161,6 +169,7 @@ def create_visit(request: ConfirmedVisitRequest) -> dict[str, Any]:
             raise DraftError("invalid_beneficiary", "Explicit create_beneficiary confirmation is required for a new beneficiary", 400)
         if draft.beneficiary_id is None and not draft.beneficiary_name:
             raise DraftError("invalid_beneficiary", "Beneficiary name is required when creating a beneficiary", 400)
+        observations = json.dumps(draft.observations, allow_nan=False)
         if draft.beneficiary_id is not None:
             beneficiary = db.execute(
                 "SELECT id FROM beneficiaries WHERE id = ?", (draft.beneficiary_id,)
@@ -183,7 +192,7 @@ def create_visit(request: ConfirmedVisitRequest) -> dict[str, Any]:
                (beneficiary_id, visit_date, transcript, language, observations, services, notes, confirmed)
                VALUES (?, ?, ?, ?, ?, ?, ?, 1)""",
             (beneficiary_id, draft.visit_date.isoformat(), draft.transcript, draft.language.value,
-             json.dumps(draft.observations), json.dumps(draft.services), draft.notes),
+             observations, json.dumps(draft.services), draft.notes),
         )
         visit_id = cursor.lastrowid
         if draft_id:
@@ -210,7 +219,14 @@ def create_visit(request: ConfirmedVisitRequest) -> dict[str, Any]:
                 (followup_id,),
             ).fetchone()
             followups.append(_followup(row))
-        return {"visit": visit, "beneficiary_id": beneficiary_id, "followups": followups}
+        result = {"visit": visit, "beneficiary_id": beneficiary_id, "followups": followups}
+        # FastAPI builds the response after this transaction commits. Check
+        # validation and JSON encoding here so either failure rolls back.
+        try:
+            VisitCreateResponse.model_validate(result).model_dump_json()
+        except ValidationError as exc:
+            raise RuntimeError("Invalid saved visit response") from exc
+        return result
 
 
 def beneficiary_history(beneficiary_id: int) -> dict[str, Any] | None:

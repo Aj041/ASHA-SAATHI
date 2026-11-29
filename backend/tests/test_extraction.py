@@ -1,5 +1,6 @@
+import json
 import os
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import tempfile
 import unittest
@@ -362,6 +363,24 @@ class ExtractionApiTests(unittest.TestCase):
         self.env.stop()
         self.temp_dir.cleanup()
 
+    def _save_payload(self):
+        response = self.client.post("/api/visits/extract", json={
+            "transcript": "Synthetic Anita, age 26, follow-up tomorrow",
+            "visit_date": "2026-12-31",
+        })
+        self.assertEqual(response.status_code, 200, response.text)
+        extraction = response.json()
+        visit = extraction["extracted_data"]
+        self.assertEqual(len(visit["followups"]), 1)
+        visit["followups"].append({"due_date": "2027-01-08", "reason": "Second checkup"})
+        return {"draft_id": extraction["draft_id"], "visit": visit,
+                "confirmed": True, "create_beneficiary": True}
+
+    def _saved_counts(self):
+        with get_db() as db:
+            return tuple(db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                         for table in ("beneficiaries", "visits", "followups"))
+
     def test_extraction_endpoint_and_no_database_writes(self):
         response = self.client.post("/api/visits/extract", json={
             "transcript": "Anita, pregnant, BP 120/80", "visit_date": "2026-12-31",
@@ -455,14 +474,107 @@ class ExtractionApiTests(unittest.TestCase):
         self.assertEqual(retry.status_code, 201, retry.text)
 
     def test_concurrent_submissions_consume_draft_once(self):
-        extraction = self.client.post("/api/visits/extract", json={"transcript": "Synthetic Anita, age 26"}).json()
-        body = {"draft_id": extraction["draft_id"], "visit": extraction["extracted_data"],
-                "confirmed": True, "create_beneficiary": True}
+        body = self._save_payload()
         with ThreadPoolExecutor(max_workers=2) as pool:
             responses = list(pool.map(lambda _: self.client.post("/api/visits", json=body), range(2)))
         self.assertEqual(sorted(response.status_code for response in responses), [201, 409])
+        duplicate = next(response for response in responses if response.status_code == 409)
+        self.assertEqual(duplicate.json()["detail"]["code"], "draft_consumed")
+        self.assertEqual(self._saved_counts(), (1, 1, 2))
+
+    def test_lost_save_response_retry_preserves_consumed_marker_after_expiry_cleanup(self):
+        now = datetime(2026, 12, 31, tzinfo=timezone.utc)
+        with patch("app.services.api_service._utcnow", return_value=now), patch.dict(
+            os.environ, {"EXTRACTION_DRAFT_TTL_SECONDS": "60"},
+        ):
+            body = self._save_payload()
+            expired = self._save_payload()
+            # Treat the successful response as lost and retry with the same payload later.
+            self.assertEqual(self.client.post("/api/visits", json=body).status_code, 201)
+
+        with patch("app.services.api_service._utcnow", return_value=now + timedelta(minutes=1)):
+            response = self.client.post("/api/visits", json=expired)
+            self.assertEqual(response.status_code, 410)
+            self.assertEqual(response.json()["detail"]["code"], "draft_expired")
+            self._save_payload()  # Normal extraction runs the cleanup.
+            retry = self.client.post("/api/visits", json=body)
+            self.assertEqual(retry.status_code, 409)
+            self.assertEqual(retry.json()["detail"]["code"], "draft_consumed")
+            self.assertEqual(self.client.post("/api/visits", json=expired).status_code, 404)
+        self.assertEqual(self._saved_counts(), (1, 1, 2))
+
+        with patch("app.services.api_service._utcnow", return_value=now + timedelta(days=7, seconds=1)):
+            self._save_payload()
+            self.assertEqual(self.client.post("/api/visits", json=body).status_code, 404)
+        self.assertEqual(self._saved_counts(), (1, 1, 2))
+
+    def test_second_followup_write_failure_rolls_back_then_retry_saves_once(self):
+        body = self._save_payload()
         with get_db() as db:
-            self.assertEqual(db.execute("SELECT COUNT(*) FROM visits").fetchone()[0], 1)
+            original = dict(db.execute("SELECT * FROM extraction_drafts WHERE draft_id=?",
+                                       (body["draft_id"],)).fetchone())
+            db.execute("""CREATE TRIGGER fail_second_followup BEFORE INSERT ON followups
+                          WHEN NEW.reason = 'Second checkup'
+                          BEGIN SELECT RAISE(ABORT, 'test failure'); END""")
+        with TestClient(app, raise_server_exceptions=False) as client:
+            failed = client.post("/api/visits", json=body)
+        self.assertEqual(failed.status_code, 500)
+        self.assertEqual(self._saved_counts(), (0, 0, 0))
+        with get_db() as db:
+            restored = dict(db.execute("SELECT * FROM extraction_drafts WHERE draft_id=?",
+                                       (body["draft_id"],)).fetchone())
+            self.assertEqual(restored, original)
+            db.execute("DROP TRIGGER fail_second_followup")
+
+        saved = self.client.post("/api/visits", json=body)
+        self.assertEqual(saved.status_code, 201, saved.text)
+        self.assertEqual(len(saved.json()["followups"]), 2)
+        self.assertEqual(self.client.post("/api/visits", json=body).status_code, 409)
+        self.assertEqual(self._saved_counts(), (1, 1, 2))
+
+    def test_invalid_saved_response_rolls_back_draft_and_legacy_saves(self):
+        body = self._save_payload()
+        with get_db() as db:
+            db.execute("""CREATE TRIGGER corrupt_saved_timestamp AFTER INSERT ON visits
+                          BEGIN UPDATE visits SET created_at='invalid' WHERE id=NEW.id; END""")
+        legacy = {key: value for key, value in body.items() if key != "draft_id"}
+        with TestClient(app, raise_server_exceptions=False) as client:
+            for payload in (body, legacy):
+                with self.subTest(has_draft="draft_id" in payload):
+                    response = client.post("/api/visits", json=payload)
+                    self.assertEqual(response.status_code, 500)
+                    self.assertEqual(self._saved_counts(), (0, 0, 0))
+        with get_db() as db:
+            row = db.execute("SELECT consumed_at, saved_visit_id FROM extraction_drafts WHERE draft_id=?",
+                             (body["draft_id"],)).fetchone()
+            self.assertEqual(tuple(row), (None, None))
+
+    def test_nonfinite_observations_cannot_be_saved(self):
+        body = self._save_payload()
+        body["visit"]["observations"]["extra"] = {"value": float("inf")}
+        with TestClient(app, raise_server_exceptions=False) as client:
+            response = client.post("/api/visits", content=json.dumps(body),
+                                   headers={"Content-Type": "application/json"})
+        self.assertEqual(self._saved_counts(), (0, 0, 0))
+        self.assertEqual(response.status_code, 400)
+        del body["visit"]["observations"]["extra"]
+        self.assertEqual(self.client.post("/api/visits", json=body).status_code, 201)
+
+    def test_commit_failure_rolls_back_visit_and_draft_claim(self):
+        body = self._save_payload()
+        with get_db() as db:
+            db.execute("""CREATE TABLE test_deferred_constraint (
+                          visit_id INTEGER REFERENCES visits(id) DEFERRABLE INITIALLY DEFERRED)""")
+            db.execute("""CREATE TRIGGER fail_visit_commit AFTER INSERT ON visits
+                          BEGIN INSERT INTO test_deferred_constraint VALUES (-1); END""")
+        with TestClient(app, raise_server_exceptions=False) as client:
+            response = client.post("/api/visits", json=body)
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(self._saved_counts(), (0, 0, 0))
+        with get_db() as db:
+            row = db.execute("SELECT consumed_at, saved_visit_id FROM extraction_drafts WHERE draft_id=?",
+                             (body["draft_id"],)).fetchone()
+            self.assertEqual(tuple(row), (None, None))
 
     def test_strict_mode_requires_draft_id_without_client_override(self):
         with patch.dict(os.environ, {"REQUIRE_EXTRACTION_DRAFT": "true"}):
