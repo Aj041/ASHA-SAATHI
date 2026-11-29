@@ -150,6 +150,72 @@ class ExtractionUnitTests(unittest.TestCase):
         explicit = self.extract("Anita, next checkup on 2027-01-05.", visit_date=date(2026, 12, 31))
         self.assertEqual(explicit.extracted_data.followups[0].due_date, date(2027, 1, 5))
 
+    def test_roman_hindi_service_negation_overrides_completion_word(self):
+        for phrase in ("vaccination given nahi thi", "vaccination nahi diya"):
+            with self.subTest(phrase=phrase):
+                result = self.extract(f"Anita, {phrase}, counselling provided.", "hi-IN")
+                self.assertEqual(result.extracted_data.services, ["counselling"])
+                self.assertEqual(result.extracted_data.observations["vaccination_status"], "not_given")
+                self.assertEqual(result.field_evidence["observations.vaccination_status"], phrase)
+
+        planned = self.extract("Anita, vaccination nahi diya jayega next visit.", "hi-IN")
+        self.assertNotIn("vaccination", planned.extracted_data.services)
+        self.assertNotIn("vaccination_status", planned.extracted_data.observations)
+
+    def test_hinglish_relative_followups_use_visit_date(self):
+        for phrase, expected in (
+            ("अगली जांच दो weeks बाद", date(2027, 1, 11)),
+            ("follow-up two days baad", date(2026, 12, 30)),
+            ("follow-up kal", date(2026, 12, 29)),
+        ):
+            with self.subTest(phrase=phrase):
+                result = self.extract(f"Anita, {phrase}.", "hi-IN", date(2026, 12, 28))
+                self.assertEqual([item.due_date for item in result.extracted_data.followups], [expected])
+                self.assertEqual(result.field_evidence["followups"], phrase)
+
+        for phrase in (
+            "follow-up kal hua tha", "completed follow-up kal", "vaccination kal",
+            "अगली जांच दो or तीन weeks बाद", "follow-up 1.5 weeks baad",
+        ):
+            with self.subTest(phrase=phrase):
+                result = self.extract(f"Anita, {phrase}.", "hi-IN", date(2026, 12, 28))
+                self.assertEqual(result.extracted_data.followups, [])
+
+    def test_asr_measurement_aliases_keep_verbatim_evidence(self):
+        for transcript, bp, weight in (
+            ("Neha, bee pee one twenty over eighty, wait sixty kg.", "bee pee one twenty over eighty", "wait sixty kg"),
+            ("राधा, बी पी १२० पर ८०, वज़न ६० kilo.", "बी पी १२० पर ८०", "वज़न ६० kilo"),
+            ("Anitha, bee pee 120/80, tooka 60 kg.", "bee pee 120/80", "tooka 60 kg"),
+            ("ಮಾಲಾ, ಬಿಪಿ ೧೨೦/೮೦, ತೂಕ ೬೦ ಕೆ ಜಿ.", "ಬಿಪಿ ೧೨೦/೮೦", "ತೂಕ ೬೦ ಕೆ ಜಿ"),
+        ):
+            with self.subTest(transcript=transcript):
+                result = self.extract(transcript)
+                self.assertEqual(result.extracted_data.observations, {
+                    "systolic_bp": 120, "diastolic_bp": 80, "weight_kg": 60,
+                })
+                self.assertEqual(result.extracted_data.services, [])
+                self.assertEqual(result.field_evidence["observations.systolic_bp"], bp)
+                self.assertEqual(result.field_evidence["observations.weight_kg"], weight)
+
+    def test_asr_aliases_do_not_resolve_ambiguous_measurements(self):
+        for phrase, field, blocker in (
+            ("bee pee 120", "systolic_bp", "observations.blood_pressure"),
+            ("bee pee 120/80, BP 130/90", "systolic_bp", "observations.blood_pressure"),
+            ("bee pee 120 over 80 or 90", "diastolic_bp", "observations.blood_pressure"),
+            ("bee pee 20/500", "systolic_bp", "observations.blood_pressure"),
+            ("tooka 54", "weight_kg", "observations.weight_kg"),
+            ("wait 54 kg or 56 kg", "weight_kg", "observations.weight_kg"),
+            ("wait 54 kg, weight 56 kg", "weight_kg", "observations.weight_kg"),
+            ("wait sixty minutes", "weight_kg", None),
+            ("please wait while I carry 60 kg", "weight_kg", None),
+        ):
+            with self.subTest(phrase=phrase):
+                result = self.extract(f"Anita, {phrase}.")
+                self.assertNotIn(field, result.extracted_data.observations)
+                self.assertNotIn(f"observations.{field}", result.field_evidence)
+                if blocker:
+                    self.assertIn(blocker, result.extracted_data.unresolved_fields)
+
     def test_hinglish_next_month_day_handles_month_and_year_rollover(self):
         year_rollover = self.extract(
             "Anita, next visit agle mahine 5 tareekh.", visit_date=date(2026, 12, 31),

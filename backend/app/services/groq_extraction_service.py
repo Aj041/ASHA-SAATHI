@@ -296,14 +296,16 @@ def candidate_evidence_failure(candidate: GroqVisitCandidate, transcript: str,
         quote = candidate.evidence.get(paths[key]) or candidate.evidence.get(key)
         if not quote or not _supports(key, value, quote, transcript):
             return f"field_evidence:{paths[key]}"
+    def supports_date(text: str, due_date: date) -> bool:
+        readings, ambiguities = rules._followups(rules._normalized_numbers(text), visit_date)
+        return not ambiguities and {item.due_date for item in readings} == {due_date}
+
     for followup in candidate.followups:
         quote = followup.evidence
-        if not quote.strip() or not any(
-            quote in clause and not rules._NEGATION.search(clause) for clause in rules._clauses(transcript)
+        if not quote.strip() or not supports_date(quote, followup.due_date) or not any(
+            quote in clause and not rules._NEGATION.search(clause) and supports_date(clause, followup.due_date)
+            for clause in rules._clauses(transcript)
         ):
-            return "followup_evidence"
-        readings, ambiguities = rules._followups(rules._normalized_numbers(quote), visit_date)
-        if ambiguities or {item.due_date for item in readings} != {followup.due_date}:
             return "followup_evidence"
     if any(not _supports_conflict(conflict, transcript) for conflict in candidate.conflicts):
         return "conflict_evidence"

@@ -103,7 +103,10 @@ def _extract_age(text: str) -> tuple[int | None, bool]:
 
 
 _MEASUREMENTS = {
-    "weight_kg": (r"\bweight\b|ತೂಕ|वजन", r"kilograms?|kgs?|ಕಿಲೋಗ್ರಾಂ|ಕೆಜಿ|किलोग्राम्स?|किलो", 0.5, 300),
+    "weight_kg": (
+        r"\b(?:weight|tooka)\b|ತೂಕ|व(?:ज\u093c?|ज़)न",
+        r"kilograms?|kgs?|kilos?|ಕಿಲೋಗ್ರಾಂ|ಕೆ\s*ಜಿ|किलोग्राम्स?|किलो", 0.5, 300,
+    ),
     "temperature_celsius": (
         r"\btemperature\b|ತಾಪಮಾನ|ಉಷ್ಣತೆ|तापमान|बुखार",
         r"degrees?\s+celsius|celsius|°?c|ಸೆಲ್ಸಿಯಸ್|ಡಿಗ್ರಿ\s+c|डिग्री\s+सेल्सियस|सेल्सियस", 25, 45,
@@ -174,7 +177,7 @@ def _extract_pregnancy(text: str) -> tuple[dict[str, int], list[str]]:
 
 
 def _extract_bp(text: str) -> tuple[dict[str, int] | None, list[str]]:
-    label = r"\bblood\s*pressure\b|\bbp\b|रक्तचाप|बीपी|ರಕ್ತದ\s*ಒತ್ತಡ|ಬಿಪಿ"
+    label = r"\bblood\s*pressure\b|\b(?:bp|bee\s+pee)\b|रक्तचाप|बी\s*पी|ರಕ್ತದ\s*ಒತ್ತಡ|ಬಿಪಿ"
     separator = r"/|\bover\b|\bपर\b|ಮೇಲೆ|ಮತ್ತು"
     number = r"-?\d+(?:\.\d+)?(?!\d|\.\d)"
     pattern = rf"(?:{label})\s*(?:is\s*|:\s*|ಅಂದರೆ\s*|है\s*)?({number})(?:\s*(?:{separator})\s*({number}))?"
@@ -206,8 +209,13 @@ def _extract_bp(text: str) -> tuple[dict[str, int] | None, list[str]]:
 
 def _extract_measurement(text: str, key: str) -> tuple[float | None, bool]:
     labels, units, minimum, maximum = _MEASUREMENTS[key]
-    reading = rf"(-?\d+(?:\.\d+)?)\s*((?:{units})(?!\w))"
-    pattern = rf"(?:{labels})\s*(?:is\s*|:\s*)?(-?\d+(?:\.\d+)?)\s*((?:{units})(?!\w))?"
+    number = r"-?\d+(?:\.\d+)?"
+    reading = rf"({number})\s*((?:{units})(?!\w))"
+    if key == "weight_kg":
+        # "Wait" is also a verb. Require a clause-initial label and an
+        # explicit kilogram reading before treating it as an ASR error.
+        labels += rf"|(?:^|(?<=,))\s*wait\b(?=\s*(?:is\s*|:\s*)?{number}\s*(?:{units})(?!\w))"
+    pattern = rf"(?:{labels})\s*(?:is\s*|:\s*)?({number})\s*((?:{units})(?!\w))?"
     repeat = re.compile(rf"\s*(?:,|\band\b|\bor\b|\bthen\b)\s*{reading}", re.I)
     values = set()
     for match in re.finditer(pattern, text, re.I):
@@ -237,7 +245,12 @@ _SERVICE_LABELS = {
     "counselling": r"\bcounsell?ing\b|सलाह|ಸಮಾಲೋಚನೆ",
     "home_visit": r"\bhome\s+visit\b|ಮನೆ\s+ಭೇಟಿ|घर\s+का\s+दौरा",
 }
-_NEGATION = re.compile(r"\b(?:not|never|no|without|unable|declined|refused|missed|skipped)\b|\b\w+n['’]t\b|नहीं|नही|ಇಲ್ಲ|ಕೊಡಲಿಲ್ಲ|ನೀಡಿಲ್ಲ|ಮಾಡಲಿಲ್ಲ", re.I)
+_ROMAN_HINDI_NEGATION = r"\bnahin?\b"
+_NEGATION = re.compile(
+    rf"\b(?:not|never|no|without|unable|declined|refused|missed|skipped)\b|\b\w+n['’]t\b|"
+    rf"{_ROMAN_HINDI_NEGATION}|नहीं|नही|ಇಲ್ಲ|ಕೊಡಲಿಲ್ಲ|ನೀಡಿಲ್ಲ|ಮಾಡಲಿಲ್ಲ",
+    re.I,
+)
 _PLANNING = re.compile(
     r"\b(?:will|would|should|may|might|could|plan(?:s|ned|ning)?|scheduled|due|tomorrow|"
     r"next\s+(?:visit|week|month)|to\s+be|if|pending|recommended|needs?\s+to)\b|"
@@ -291,6 +304,13 @@ def _service_mentions(transcript: str) -> dict[str, dict[str, str]]:
                         right,
                     )
                     or re.match(r"\s*(?:ಕೊಡಲಿಲ್ಲ|ನೀಡಿಲ್ಲ|ಮಾಡಲಿಲ್ಲ|नहीं\s*(?:दिया|दी|लगाया))", right)
+                    or re.fullmatch(
+                        rf"\s*(?:(?:was|were)\s+)?(?:"
+                        rf"(?:{completion})\s+{_ROMAN_HINDI_NEGATION}(?:\s+(?:tha|thi|the|hua|hui|huye))?"
+                        rf"|{_ROMAN_HINDI_NEGATION}\s+(?:{completion}|diya|di|lagaya|hua|hui)"
+                        rf"(?:\s+(?:gaya|gayi|tha|thi|the))?)\s*",
+                        right,
+                    )
                 )
                 status = "negated" if explicit_denial else "uncertain"
             elif positive:
@@ -320,17 +340,27 @@ def _extract_services(mentions: dict[str, dict[str, str]]) -> tuple[list[str], d
 def _followups(text: str, visit_date: date) -> tuple[list[FollowupDraft], list[tuple[str, str]]]:
     result: list[FollowupDraft] = []
     ambiguous: list[tuple[str, str]] = []
+    mixed_relative_patterns = [
+        # "Kal" can also mean yesterday. Require it to be the entire
+        # scheduling phrase in a clause that starts with a follow-up cue.
+        (r"^\s+kal\s*$", 1),
+        (r"^\s+(\d+)\s+days?\s+(?:बाद|baad)\s*$", "days"),
+        (r"^\s+(\d+)\s+weeks?\s+(?:बाद|baad)\s*$", "weeks"),
+    ]
     relative_patterns = [
         (r"\btomorrow\b|\bnale\b|ನಾಳೆ|कल", 1),
         (rf"(?:in|after)\s+({_NORMALIZED_NUMBER})\s+days?|({_NORMALIZED_NUMBER})\s+दिन बाद|({_NORMALIZED_NUMBER})\s+ದಿನಗಳ? ನಂತರ", "days"),
         (rf"(?:in|after)\s+({_NORMALIZED_NUMBER})\s+weeks?|({_NORMALIZED_NUMBER})\s+हफ्ते|({_NORMALIZED_NUMBER})\s+ವಾರಗಳ? ನಂತರ", "weeks"),
         (rf"({_NORMALIZED_NUMBER})\s+(?:vara|vaara|wara)\s+(?:nantara|aadmele)", "weeks"),
     ]
-    search_area = text
-    for match in re.finditer(r"(?:follow[- ]?up|next\s+(?:visit|checkup)|ಮುಂದಿನ\s+ಭೇಟಿ|ಮುಂದಿನ\s+ಪರಿಶೀಲನೆ|अगली\s+(?:जांच|भेंट)|फॉलो.?अप)[^,;]{0,90}", text, re.I | re.UNICODE):
+    cue = r"follow[- ]?up|next\s+(?:visit|checkup)|ಮುಂದಿನ\s+ಭೇಟಿ|ಮುಂದಿನ\s+ಪರಿಶೀಲನೆ|अगली\s+(?:जांच|भेंट)|फॉलो.?अप"
+    for match in re.finditer(rf"(?:{cue})([^,;]{{0,90}})", text, re.I):
         search_area = match.group(0)
-        for pattern, unit in relative_patterns:
-            found = re.search(pattern, search_area, re.I | re.UNICODE)
+        clause_start = max(text.rfind(",", 0, match.start()), text.rfind(";", 0, match.start())) + 1
+        prefix = text[clause_start:match.start()].strip()
+        patterns = relative_patterns if prefix else mixed_relative_patterns + relative_patterns
+        for pattern, unit in patterns:
+            found = re.search(pattern, match.group(1), re.I)
             if not found:
                 continue
             if unit == 1:

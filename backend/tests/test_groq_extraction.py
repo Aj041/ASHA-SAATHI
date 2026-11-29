@@ -183,7 +183,10 @@ class GroqExtractionTests(unittest.TestCase):
         self.assertEqual(result.extracted_data.observations["vaccination_status"], "not_given")
 
     def test_ai_evidence_cannot_omit_service_qualifiers(self):
-        for clause in ("vaccination given tomorrow", "no vaccination given", "vaccination given?"):
+        for clause in (
+            "vaccination given tomorrow", "no vaccination given", "vaccination given?",
+            "vaccination given nahi thi",
+        ):
             with self.subTest(clause=clause), patch.object(
                 groq_extraction_service, "_request_json", return_value=json.dumps({
                     "services": ["vaccination"],
@@ -194,6 +197,34 @@ class GroqExtractionTests(unittest.TestCase):
                 self.assertEqual(result.extraction_source, "deterministic")
                 self.assertNotIn("vaccination", result.extracted_data.services)
                 self.assertNotIn("services.vaccination", result.field_evidence)
+
+    def test_ai_cannot_clip_past_tense_from_hinglish_followup_evidence(self):
+        raw = json.dumps({"followups": [{
+            "due_date": "2026-12-29", "reason": "Follow-up", "evidence": "follow-up kal",
+        }]})
+        with patch.object(groq_extraction_service, "_request_json", return_value=raw):
+            result = extraction_service.extract_visit(VisitExtractionRequest(
+                transcript="Anita, follow-up kal hua tha.", language="hi-IN", visit_date="2026-12-28",
+            ))
+        self.assertEqual(result.mode, "demo")
+        self.assertEqual(result.extracted_data.followups, [])
+
+    def test_ai_asr_evidence_must_quote_original_words_and_keep_ambiguity(self):
+        for transcript, quote, expected_mode, expected_value in (
+            ("Anita, bee pee 120/80.", "BP 120/80", "demo", 120),
+            ("Anita, bee pee 120/80.", "bee pee 120/80", "ai", 120),
+            ("Anita, bee pee 120/80 or 135/90.", "bee pee 120/80", "demo", None),
+        ):
+            raw = json.dumps({
+                "systolic_bp": 120, "diastolic_bp": 80,
+                "evidence": {"observations.systolic_bp": quote, "observations.diastolic_bp": quote},
+            })
+            with self.subTest(transcript=transcript), patch.object(
+                groq_extraction_service, "_request_json", return_value=raw,
+            ):
+                result = extraction_service.extract_visit(VisitExtractionRequest(transcript=transcript))
+                self.assertEqual(result.mode, expected_mode)
+                self.assertEqual(result.extracted_data.observations.get("systolic_bp"), expected_value)
 
     def test_ai_cannot_use_unrelated_numbers_or_reword_transcript_evidence(self):
         for transcript, candidate in (
