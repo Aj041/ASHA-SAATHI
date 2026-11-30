@@ -61,9 +61,15 @@ def _name(raw: str) -> str | None:
     patterns = [
         r"^\s*(?:baby\s+)?([\w'-]+(?:\s+[\w'-]+){0,2})\s*,",
         r"\b(?:name is|beneficiary is)\s+([\w'-]+(?:\s+[\w'-]+){0,2})",
+        r"(?i:\b(?:visited|visiting|met)\s+)([A-Z][a-z'-]+(?:\s+[A-Z][a-z'-]+){0,2})\b",
+        r"^\s*([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*){0,2})\s+(?:ka|ki|ke|avara|avara manege|ke ghar)\b",
     ]
     for pattern in patterns:
-        match = re.search(pattern, text, flags=re.IGNORECASE | re.UNICODE)
+        match = (
+            re.search(pattern, raw, flags=re.UNICODE)
+            if "([A-Z]" in pattern
+            else re.search(pattern, text, flags=re.IGNORECASE | re.UNICODE)
+        )
         if match:
             candidate = match.group(1).strip(" ,.;:")
             if _unicode_name(candidate) is not None:

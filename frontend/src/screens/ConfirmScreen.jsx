@@ -479,7 +479,12 @@ export default function ConfirmScreen() {
           null,
         village: selectedBeneficiary?.village || selectedBeneficiary?.village_or_ward || confirmedFields.village || 'Rampur Village',
         visit_date: confirmedFields.visit_date || new Date().toISOString().split('T')[0],
-        language: languageCode || 'en-IN',
+        language:
+          languageCode === 'hi-en'
+            ? 'hi-IN'
+            : languageCode === 'kn-en'
+              ? 'kn-IN'
+              : (languageCode || 'en-IN'),
         transcript: originalTranscript,
         observations: {
           systolic_bp: bp?.systolic ?? null,

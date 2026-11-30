@@ -39,9 +39,12 @@ export default function RecordScreen() {
     isBraveBrowser,
   } = useSpeechRecognition(selectedLanguage.recognitionCode);
 
-  // Initialize with selected language default sample or Hinglish preset
+  // Track whether the user has interacted (typed, cleared, selected a preset, or dictated)
+  const [hasInteracted, setHasInteracted] = useState(false);
+
+  // Initialize with selected language default sample or Hinglish preset only before user interaction
   const defaultText = selectedLanguage.sampleTranscript || CODE_SWITCHING_PRESETS[0].text;
-  const currentText = transcript || defaultText;
+  const currentText = hasInteracted ? transcript : (transcript || defaultText);
 
   // Track raw, original transcript before client-side harmonizing (LOCKED DECISION: send ORIGINAL to backend)
   const rawTranscriptRef = useRef(currentText);
@@ -49,6 +52,7 @@ export default function RecordScreen() {
   // Keep rawTranscript updated when transcript changes naturally through dictation
   useEffect(() => {
     if (transcript) {
+      setHasInteracted(true);
       rawTranscriptRef.current = transcript;
     }
   }, [transcript]);
@@ -57,12 +61,14 @@ export default function RecordScreen() {
   const isMixedLanguage = selectedLanguage.id === 'hi-en' || selectedLanguage.id === 'kn-en';
 
   const handleApplyPreset = (presetText) => {
+    setHasInteracted(true);
     rawTranscriptRef.current = presetText;
     setTranscript(presetText);
   };
 
   const handleTextChange = (e) => {
     const val = e.target.value;
+    setHasInteracted(true);
     rawTranscriptRef.current = val;
     setTranscript(val);
   };
@@ -73,6 +79,7 @@ export default function RecordScreen() {
   };
 
   const handleClear = () => {
+    setHasInteracted(true);
     rawTranscriptRef.current = '';
     clearTranscript();
   };

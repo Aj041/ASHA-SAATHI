@@ -342,7 +342,7 @@ export async function saveVisit(visitPayload) {
       ...(visitPayload.draft_id ? { draft_id: visitPayload.draft_id } : {}),
       confirmed: visitPayload.confirmed !== undefined ? visitPayload.confirmed : true,
       create_beneficiary: Boolean(visitPayload.create_beneficiary),
-      visit: visitPayload.visit,
+      visit: { ...visitPayload.visit },
     };
   } else {
     const isNew = !visitPayload.beneficiary_id;
@@ -350,8 +350,15 @@ export async function saveVisit(visitPayload) {
       ...(visitPayload.draft_id ? { draft_id: visitPayload.draft_id } : {}),
       confirmed: true,
       create_beneficiary: isNew,
-      visit: visitPayload,
+      visit: { ...visitPayload },
     };
+  }
+
+  // Normalize language to valid backend enum ('en-IN', 'hi-IN', 'kn-IN') when present
+  if (finalBody.visit && finalBody.visit.language) {
+    const lang = finalBody.visit.language;
+    finalBody.visit.language =
+      lang === 'hi-en' ? 'hi-IN' : lang === 'kn-en' ? 'kn-IN' : lang;
   }
 
   if (USE_MOCKS) {
