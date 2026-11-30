@@ -47,9 +47,6 @@ def _unicode_name(raw: str) -> str | None:
     """Extract a leading comma-delimited name while preserving Unicode marks."""
     text = unicodedata.normalize("NFC", normalize_transcript(raw))
     head = re.split(r"[,।;]", text, maxsplit=1)[0].strip(" .;:")
-    postpos = re.search(r"^(.*?)\s+(?:की|का|के|avara|avara\s+manege|ke\s+ghar|ka|ki|ke)(?:\s+|$)", head)
-    if postpos:
-        head = postpos.group(1).strip()
     head = re.sub(r"^baby\s+", "", head, flags=re.IGNORECASE)
     tokens = head.split()
     valid_tokens = bool(tokens) and len(tokens) <= 3 and all(
@@ -66,6 +63,7 @@ def _unicode_name(raw: str) -> str | None:
         "रक्तचाप", "रक्तदाब", "ರಕ್ತದ ಒತ್ತಡ", "ನವಜಾತ", "ಮಗು",
         "i ", "she ", "he ", "they ",
         "ಗರ್ಭಿಣಿ", "ಬच्चा", "बच्चा", "नवजात", "गर्भवती", "महिला",
+        "लाभार्थी", "नाम", "ಹೆಸರು", "ಫಲಾನುಭವಿ",
     )
     if valid_tokens and not candidate.casefold().startswith(generic_prefixes):
         return candidate
@@ -77,11 +75,12 @@ def _name(raw: str) -> str | None:
     if unicode_candidate:
         return unicode_candidate
     text = normalize_transcript(raw)
+    token = r"[A-Za-z\u0900-\u097F\u0C80-\u0CFF\w'-]+"
     patterns = [
-        r"^\s*(?:baby\s+)?([\w'-]+(?:\s+[\w'-]+){0,2})\s*,",
-        r"\b(?:name is|beneficiary is)\s+([\w'-]+(?:\s+[\w'-]+){0,2})",
+        rf"^\s*(?:baby\s+)?({token}(?:\s+{token}){{0,2}})\s*,",
+        rf"\b(?:name is|beneficiary is)\s+({token}(?:\s+{token}){{0,2}})",
         r"(?i:\b(?:visited|visiting|met)\s+)([A-Z][a-z'-]+(?:\s+[A-Z][a-z'-]+){0,2})\b",
-        r"^\s*([A-Za-z\u0900-\u097F\u0C80-\u0CFF][\w'-]*(?:\s+[A-Za-z\u0900-\u097F\u0C80-\u0CFF][\w'-]*){0,2})\s+(?:की|का|के|avara|avara manege|ke ghar|ka|ki|ke)(?:\s+|$)",
+        rf"^\s*({token}(?:\s+{token}){{0,2}})\s+(?:की|का|के|avara|avara manege|ke ghar|ka|ki|ke)(?:\s+|$)",
     ]
     for pattern in patterns:
         match = (
@@ -98,8 +97,8 @@ def _name(raw: str) -> str | None:
                     candidate = source_match.group(0)
                 return candidate
     # A name immediately before a supported descriptor can be spoken without a comma.
-    markers = r"\s+(?=(?:age\b|is pregnant\b|pregnant\b|newborn\b|ತಿಂಗಳು|गर्भवती|ವಯಸ್ಸು|एएनसी|\banc\b))"
-    match = re.match(r"\s*([A-Za-z\u0900-\u097F\u0C80-\u0CFF][A-Za-z\u0900-\u097F\u0C80-\u0CFF'-]*(?:\s+[A-Za-z\u0900-\u097F\u0C80-\u0CFF][A-Za-z\u0900-\u097F\u0C80-\u0CFF'-]*){0,2})" + markers, text, re.I)
+    markers = r"\s+(?=(?:age\b|is pregnant\b|pregnant\b|newborn\b|ತಿಂಗಳು|गर्भवती|ವಯಸ್ಸು))"
+    match = re.match(rf"\s*({token}(?:\s+{token}){{0,2}})" + markers, text, re.I)
     if match:
         candidate = match.group(1).strip()
         if _unicode_name(candidate) is not None and candidate.casefold() not in {"blood", "is", "she is"}:
@@ -140,13 +139,13 @@ _MEASUREMENTS = {
 
 
 def _extract_category(text: str) -> str | None:
-    if re.search(r"\bpregnant\b|गर्भवती|ಗರ್ಭಿಣಿ|\banc\b|एएनसी", text, re.I):
+    if re.search(r"\bpregnant\b|गर्भवती|ಗರ್ಭಿಣಿ", text, re.I):
         return "pregnant"
     if re.search(r"\b(new\s*-?\s*born|ನವಜಾತ|नवजात)\b", text, re.I):
         return "newborn"
-    if re.search(r"\b(post[- ]delivery|postpartum|after delivery|ಪ್ರಸವದ ನಂತರ|ಪ್ರಸವಾನಂತರ|प्रसव के बाद|\bpnc\b|पीएनसी)\b", text, re.I):
+    if re.search(r"\b(post[- ]delivery|postpartum|after delivery|ಪ್ರಸವದ ನಂತರ|ಪ್ರಸವಾನಂತರ|प्रसव के बाद)\b", text, re.I):
         return "postpartum"
-    if re.search(r"\b(child|ಬಾಲಕ|ಮಗು|बच्चा|बच्ची|टीकाकरण)\b", text, re.I):
+    if re.search(r"\b(child|ಬಾಲಕ|ಮಗು|बच्चा|बच्ची)\b", text, re.I):
         return "child"
     return None
 
@@ -264,8 +263,8 @@ def _extract_measurement(text: str, key: str) -> tuple[float | None, bool]:
 # Keep decimal points within a clause and preserve original text for evidence.
 _CLAUSE_BREAK = re.compile(r"[,;!?\n।]|(?<!\d)\.|\.(?!\d)|\b(?:but|however)\b", re.I)
 _SERVICE_LABELS = {
-    "iron_tablets": r"\biron\s+tablets?\b|ಐರನ್\s+ಮಾತ್ರೆ|ಕಬ್ಬಿಣದ\s+ಮಾತ್ರೆ|आयरन\s+की\s+गोली|लौह\s+गोली",
-    "folic_acid_tablets": r"\b(?:folic\s+acid(?:\s+tablets?)?|ifa(?:\s+tablets?)?)\b|ಫೋಲಿಕ್\s+ಆಸಿಡ್\s+ಮಾತ್ರೆ|फोलिक\s+एसिड\s+गोली",
+    "iron_tablets": r"\biron\s+tablets?\b|ಐರನ್\s+ಮಾತ್ರೆ|ಕಬ್ಬಿಣದ\s+ಮಾತ್ರೆ|आयरन\s+की\s+(?:गोली|गोलि(?:यां|याँ|या)?)|लौह\s+(?:गोली|गोलि(?:यां|याँ|या)?)",
+    "folic_acid_tablets": r"\b(?:folic\s+acid(?:\s+tablets?)?|ifa(?:\s+tablets?)?)\b|ಫೋಲಿಕ್\s+ಆಸಿಡ್\s+ಮಾತ್ರೆ|फोलिक\s+एसिड\s+(?:गोली|गोलि(?:यां|याँ|या)?)|आईएफए(?:\s+की\s+(?:गोली|गोलि(?:यां|याँ|या)?))?|आई\s*एफ\s*ए",
     "vaccination": r"\b(?:vaccin\w*|immuni[sz]\w*)\b|ಲಸಿಕೆ|टीकाकरण|टीका",
     "weight_measured": r"\b(?:weight|weighed)\b|ತೂಕ|वजन",
     "blood_pressure_measured": r"\b(?:blood\s+pressure|bp)\b|ರಕ್ತದ\s*ಒತ್ತಡ|ಬಿಪಿ|रक्तचाप|बीपी",
@@ -289,7 +288,7 @@ _COMPLETION = {
     "home_visit": r"completed|done|conducted|ಮಾಡಲಾಗಿದೆ|ಮಾಡಿದರು|किया",
     "counselling": r"provided|done|given|completed|ನೀಡಲಾಗಿದೆ|दी",
 }
-_DEFAULT_COMPLETION = r"given|administered|provided|completed|done|ನೀಡಲಾಗಿದೆ|ಕೊಟ್ಟರು|ಆಯಿತು|दिया|दी|लगाया|कराया"
+_DEFAULT_COMPLETION = r"given|administered|provided|completed|done|ನೀಡಲಾಗಿದೆ|ಕೊಟ್ಟರು|ಆಯಿತು|दिया|दी|दीं|दिए|लगाया|लगाई|कराया|कराई"
 
 
 def _clauses(transcript: str):
@@ -330,7 +329,7 @@ def _service_mentions(transcript: str) -> dict[str, dict[str, str]]:
                         rf"\s*(?:(?:was|were|is|has\s+been)\s+)?(?:not|never)\s+(?:{completion})(?![a-z])",
                         right,
                     )
-                    or re.match(r"\s*(?:ಕೊಡಲಿಲ್ಲ|ನೀಡಿಲ್ಲ|ಮಾಡಲಿಲ್ಲ|नहीं\s*(?:दिया|दी|लगाया))", right)
+                    or re.match(r"\s*(?:ಕೊಡಲಿಲ್ಲ|ನೀಡಿಲ್ಲ|ಮಾಡಲಿಲ್ಲ|नहीं\s*(?:दिया|दी|दीं|दिए|लगाया|लगाई|कराया|कराई))", right)
                     or re.fullmatch(
                         rf"\s*(?:(?:was|were)\s+)?(?:"
                         rf"(?:{completion})\s+{_ROMAN_HINDI_NEGATION}(?:\s+(?:tha|thi|the|hua|hui|huye))?"
@@ -425,6 +424,26 @@ def _followups(text: str, visit_date: date) -> tuple[list[FollowupDraft], list[t
                 if day <= 12 and month <= 12:
                     ambiguous.append(("followups", "Please confirm the next visit date (day/month/year)."))
                     explicit = None
+            else:
+                named_date = re.search(
+                    rf"(?:\b(\d{{1,2}})(?:st|nd|rd|th)?\s+({_MONTHS_PATTERN})|({_MONTHS_PATTERN})\s+(\d{{1,2}})(?:st|nd|rd|th)?)"
+                    rf"(?:\s+(?:ko|को|annu|ಅಂದು|tareekh|तारीख))?(?:\s+(20\d{{2}}))?",
+                    search_area,
+                    re.I | re.UNICODE,
+                )
+                if named_date:
+                    g = named_date.groups()
+                    day_str = g[0] or g[3]
+                    month_str = g[1] or g[2]
+                    year_str = g[4]
+                    month = _MONTH_NAMES.get(month_str.lower()) if month_str else None
+                    if month and day_str:
+                        day = int(day_str)
+                        year = int(year_str) if year_str else (visit_date.year + (1 if month < visit_date.month else 0))
+                        try:
+                            explicit = date(year, month, day)
+                        except ValueError:
+                            ambiguous.append(("followups", "Please confirm the next visit date."))
         if explicit:
             result.append(FollowupDraft(due_date=explicit, reason="Follow-up"))
 
