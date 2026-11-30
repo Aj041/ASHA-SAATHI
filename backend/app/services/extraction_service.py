@@ -22,6 +22,22 @@ _INDIA = ZoneInfo("Asia/Kolkata")
 _NORMALIZED_NUMBER = r"\d+(?:[ -]\d+)?"
 _LOGGER = logging.getLogger(__name__)
 
+_MONTH_NAMES = {
+    "january": 1, "jan": 1, "जनवरी": 1, "ಜನವರಿ": 1,
+    "february": 2, "feb": 2, "फ़रवरी": 2, "फरवरी": 2, "ಫೆಬ್ರವರಿ": 2,
+    "march": 3, "mar": 3, "मार्च": 3, "ಮಾರ್ಚ್": 3,
+    "april": 4, "apr": 4, "अप्रैल": 4, "ಏಪ್ರಿಲ್": 4,
+    "may": 5, "मई": 5, "ಮೇ": 5,
+    "june": 6, "jun": 6, "जून": 6, "ಜೂನ್": 6,
+    "july": 7, "jul": 7, "जुलाई": 7, "ಜುಲೈ": 7,
+    "august": 8, "aug": 8, "अगस्त": 8, "ಆಗಸ್ಟ್": 8,
+    "september": 9, "sep": 9, "sept": 9, "सितंबर": 9, "ಸೆಪ್ಟೆಂಬರ್": 9,
+    "october": 10, "oct": 10, "अक्टूबर": 10, "ಅಕ್ಟೋಬರ್": 10,
+    "november": 11, "nov": 11, "नवंबर": 11, "ನವೆಂಬರ್": 11,
+    "december": 12, "dec": 12, "दिसंबर": 12, "दिसम्बर": 12, "ಡಿಸೆಂಬರ್": 12,
+}
+_MONTHS_PATTERN = "|".join(re.escape(k) for k in _MONTH_NAMES)
+
 
 def _number(raw: str) -> int | float | None:
     return number_value(raw)
@@ -30,7 +46,10 @@ def _number(raw: str) -> int | float | None:
 def _unicode_name(raw: str) -> str | None:
     """Extract a leading comma-delimited name while preserving Unicode marks."""
     text = unicodedata.normalize("NFC", normalize_transcript(raw))
-    head = text.split(",", 1)[0].strip(" .;:")
+    head = re.split(r"[,।;]", text, maxsplit=1)[0].strip(" .;:")
+    postpos = re.search(r"^(.*?)\s+(?:की|का|के|avara|avara\s+manege|ke\s+ghar|ka|ki|ke)(?:\s+|$)", head)
+    if postpos:
+        head = postpos.group(1).strip()
     head = re.sub(r"^baby\s+", "", head, flags=re.IGNORECASE)
     tokens = head.split()
     valid_tokens = bool(tokens) and len(tokens) <= 3 and all(
@@ -62,7 +81,7 @@ def _name(raw: str) -> str | None:
         r"^\s*(?:baby\s+)?([\w'-]+(?:\s+[\w'-]+){0,2})\s*,",
         r"\b(?:name is|beneficiary is)\s+([\w'-]+(?:\s+[\w'-]+){0,2})",
         r"(?i:\b(?:visited|visiting|met)\s+)([A-Z][a-z'-]+(?:\s+[A-Z][a-z'-]+){0,2})\b",
-        r"^\s*([A-Za-z][\w'-]*(?:\s+[A-Za-z][\w'-]*){0,2})\s+(?:ka|ki|ke|avara|avara manege|ke ghar)\b",
+        r"^\s*([A-Za-z\u0900-\u097F\u0C80-\u0CFF][\w'-]*(?:\s+[A-Za-z\u0900-\u097F\u0C80-\u0CFF][\w'-]*){0,2})\s+(?:की|का|के|avara|avara manege|ke ghar|ka|ki|ke)(?:\s+|$)",
     ]
     for pattern in patterns:
         match = (
@@ -79,8 +98,8 @@ def _name(raw: str) -> str | None:
                     candidate = source_match.group(0)
                 return candidate
     # A name immediately before a supported descriptor can be spoken without a comma.
-    markers = r"\s+(?=(?:age\b|is pregnant\b|pregnant\b|newborn\b|ತಿಂಗಳು|गर्भवती|ವಯಸ್ಸು))"
-    match = re.match(r"\s*([A-Za-z][A-Za-z'-]*(?:\s+[A-Za-z][A-Za-z'-]*){0,2})" + markers, text, re.I)
+    markers = r"\s+(?=(?:age\b|is pregnant\b|pregnant\b|newborn\b|ತಿಂಗಳು|गर्भवती|ವಯಸ್ಸು|एएनसी|\banc\b))"
+    match = re.match(r"\s*([A-Za-z\u0900-\u097F\u0C80-\u0CFF][A-Za-z\u0900-\u097F\u0C80-\u0CFF'-]*(?:\s+[A-Za-z\u0900-\u097F\u0C80-\u0CFF][A-Za-z\u0900-\u097F\u0C80-\u0CFF'-]*){0,2})" + markers, text, re.I)
     if match:
         candidate = match.group(1).strip()
         if _unicode_name(candidate) is not None and candidate.casefold() not in {"blood", "is", "she is"}:
@@ -111,7 +130,7 @@ def _extract_age(text: str) -> tuple[int | None, bool]:
 _MEASUREMENTS = {
     "weight_kg": (
         r"\b(?:weight|tooka)\b|ತೂಕ|व(?:ज\u093c?|ज़)न",
-        r"kilograms?|kgs?|kilos?|ಕಿಲೋಗ್ರಾಂ|ಕೆ\s*ಜಿ|किलोग्राम्स?|किलो", 0.5, 300,
+        r"kilograms?|kgs?|kilos?|ಕಿಲೋಗ್ರಾಂ|ಕೆ\s*ಜಿ|किलोग्राम्स?|किग्रा\.?|किलो", 0.5, 300,
     ),
     "temperature_celsius": (
         r"\btemperature\b|ತಾಪಮಾನ|ಉಷ್ಣತೆ|तापमान|बुखार",
@@ -121,13 +140,13 @@ _MEASUREMENTS = {
 
 
 def _extract_category(text: str) -> str | None:
-    if re.search(r"\bpregnant\b|गर्भवती|ಗರ್ಭಿಣಿ", text, re.I):
+    if re.search(r"\bpregnant\b|गर्भवती|ಗರ್ಭಿಣಿ|\banc\b|एएनसी", text, re.I):
         return "pregnant"
     if re.search(r"\b(new\s*-?\s*born|ನವಜಾತ|नवजात)\b", text, re.I):
         return "newborn"
-    if re.search(r"\b(post[- ]delivery|postpartum|after delivery|ಪ್ರಸವದ ನಂತರ|ಪ್ರಸವಾನಂತರ|प्रसव के बाद)\b", text, re.I):
+    if re.search(r"\b(post[- ]delivery|postpartum|after delivery|ಪ್ರಸವದ ನಂತರ|ಪ್ರಸವಾನಂತರ|प्रसव के बाद|\bpnc\b|पीएनसी)\b", text, re.I):
         return "postpartum"
-    if re.search(r"\b(child|ಬಾಲಕ|ಮಗು|बच्चा|बच्ची)\b", text, re.I):
+    if re.search(r"\b(child|ಬಾಲಕ|ಮಗು|बच्चा|बच्ची|टीकाकरण)\b", text, re.I):
         return "child"
     return None
 
@@ -184,7 +203,7 @@ def _extract_pregnancy(text: str) -> tuple[dict[str, int], list[str]]:
 
 def _extract_bp(text: str) -> tuple[dict[str, int] | None, list[str]]:
     label = r"\bblood\s*pressure\b|\b(?:bp|bee\s+pee)\b|रक्तचाप|बी\s*पी|ರಕ್ತದ\s*ಒತ್ತಡ|ಬಿಪಿ"
-    separator = r"/|\bover\b|\bपर\b|ಮೇಲೆ|ಮತ್ತು"
+    separator = r"/|\bover\b|\bby\b|\bपर\b|बटा|बाय|ಮೇಲೆ|ಮತ್ತು"
     number = r"-?\d+(?:\.\d+)?(?!\d|\.\d)"
     pattern = rf"(?:{label})\s*(?:is\s*|:\s*|ಅಂದರೆ\s*|है\s*)?({number})(?:\s*(?:{separator})\s*({number}))?"
     repeat = re.compile(rf"\s*(?:,|\band\b|\bor\b|\bthen\b)\s*({number})\s*(?:{separator})\s*({number})")
@@ -221,12 +240,14 @@ def _extract_measurement(text: str, key: str) -> tuple[float | None, bool]:
         # "Wait" is also a verb. Require a clause-initial label and an
         # explicit kilogram reading before treating it as an ASR error.
         labels += rf"|(?:^|(?<=,))\s*wait\b(?=\s*(?:is\s*|:\s*)?{number}\s*(?:{units})(?!\w))"
-    pattern = rf"(?:{labels})\s*(?:is\s*|:\s*)?({number})\s*((?:{units})(?!\w))?"
+    pattern = rf"(?:(?:{labels})\s*(?:is\s*|:\s*)?({number})\s*((?:{units})(?!\w))?|({number})\s*((?:{units})(?!\w))\s*(?:{labels}))"
     repeat = re.compile(rf"\s*(?:,|\band\b|\bor\b|\bthen\b)\s*{reading}", re.I)
     values = set()
     for match in re.finditer(pattern, text, re.I):
-        value = float(match.group(1))
-        if match.group(2) is None or not minimum <= value <= maximum:
+        val_str = match.group(1) or match.group(3)
+        unit_str = match.group(2) or match.group(4)
+        value = float(val_str)
+        if unit_str is None or not minimum <= value <= maximum:
             return None, True
         if re.match(r"\s*(?:[-–]|\bto\b|\bor\b)\s*\d", text[match.end():], re.I):
             return None, True
