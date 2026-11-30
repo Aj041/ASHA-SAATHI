@@ -132,6 +132,10 @@ export const TRANSLATIONS = {
     clear_browser_draft_confirm: 'Clear the draft from this browser session? Any server draft follows its own expiry and cleanup.',
     server_unreachable: 'The app could not reach the server. Offline saving is unavailable.',
     save_unconfirmed: 'Save could not be confirmed',
+    save_draft_consumed: 'Visit draft already saved',
+    save_verify_history: 'Check beneficiary history to verify that the visit appears there.',
+    save_verify_dashboard: 'Open the beneficiary’s history from Recent Beneficiaries on the dashboard to verify the visit.',
+    btn_check_history: 'Check Beneficiary History',
     save_outcome_unknown: 'The save outcome is unknown. Check beneficiary history before retrying.',
   },
 
@@ -262,6 +266,10 @@ export const TRANSLATIONS = {
     clear_browser_draft_confirm: 'इस ब्राउज़र सत्र से ड्राफ़्ट हटाएँ? सर्वर पर मौजूद ड्राफ़्ट की समय सीमा और सफ़ाई अलग से लागू होती है।',
     server_unreachable: 'ऐप सर्वर से जुड़ नहीं सका। ऑफ़लाइन सहेजने की सुविधा उपलब्ध नहीं है।',
     save_unconfirmed: 'सहेजे जाने की पुष्टि नहीं हो सकी',
+    save_draft_consumed: 'भेंट का मसौदा पहले ही सहेजा जा चुका है',
+    save_verify_history: 'सत्यापित करें कि भेंट लाभार्थी के इतिहास में दिखाई देती है।',
+    save_verify_dashboard: 'डैशबोर्ड पर हाल के लाभार्थियों की सूची से लाभार्थी का इतिहास खोलें और भेंट सत्यापित करें।',
+    btn_check_history: 'लाभार्थी का इतिहास देखें',
     save_outcome_unknown: 'पता नहीं कि रिकॉर्ड सहेजा गया या नहीं। दोबारा कोशिश करने से पहले लाभार्थी का इतिहास देखें।',
   },
 
@@ -392,6 +400,10 @@ export const TRANSLATIONS = {
     clear_browser_draft_confirm: 'ಈ ಬ್ರೌಸರ್ ಸೆಷನ್‌ನಿಂದ ಕರಡನ್ನು ತೆರವುಗೊಳಿಸಬೇಕೇ? ಸರ್ವರ್‌ನಲ್ಲಿರುವ ಕರಡಿಗೆ ಪ್ರತ್ಯೇಕ ಅವಧಿ ಮತ್ತು ತೆರವು ಪ್ರಕ್ರಿಯೆ ಅನ್ವಯಿಸುತ್ತದೆ.',
     server_unreachable: 'ಅಪ್ಲಿಕೇಶನ್‌ಗೆ ಸರ್ವರ್ ಸಂಪರ್ಕ ಸಿಗಲಿಲ್ಲ. ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ಉಳಿಸುವ ಸೌಲಭ್ಯ ಲಭ್ಯವಿಲ್ಲ.',
     save_unconfirmed: 'ಉಳಿಸಲಾಗಿದೆಯೇ ಎಂದು ದೃಢಪಡಿಸಲಾಗಲಿಲ್ಲ',
+    save_draft_consumed: 'ಭೇಟಿಯ ಕರಡನ್ನು ಈಗಾಗಲೇ ಉಳಿಸಲಾಗಿದೆ',
+    save_verify_history: 'ಭೇಟಿಯು ಫಲಾನುಭವಿಯ ಇತಿಹಾಸದಲ್ಲಿ ಕಾಣಿಸುತ್ತದೆಯೇ ಎಂದು ಪರಿಶೀಲಿಸಿ.',
+    save_verify_dashboard: 'ಮುಖಪುಟದ ಇತ್ತೀಚಿನ ಫಲಾನುಭವಿಗಳ ಪಟ್ಟಿಯಿಂದ ಫಲಾನುಭವಿಯ ಇತಿಹಾಸವನ್ನು ತೆರೆದು ಭೇಟಿಯನ್ನು ಪರಿಶೀಲಿಸಿ.',
+    btn_check_history: 'ಫಲಾನುಭವಿಯ ಇತಿಹಾಸ ನೋಡಿ',
     save_outcome_unknown: 'ದಾಖಲೆ ಉಳಿಸಲಾಗಿದೆಯೇ ಎಂಬುದು ತಿಳಿದಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುವ ಮೊದಲು ಫಲಾನುಭವಿಯ ಇತಿಹಾಸವನ್ನು ಪರಿಶೀಲಿಸಿ.',
   },
 };

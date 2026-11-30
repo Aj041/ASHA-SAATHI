@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { extractVisit, saveVisit, getBeneficiaries } from '../api/client';
 import { PROPOSED_EXTRACT_RESPONSE } from '../api/contract';
@@ -73,8 +73,10 @@ export default function ConfirmScreen() {
     [clarificationBlockers, editedValues],
   );
 
-  // Screen UI State (Prompt 2.5 & Prompt 5.2: draft, saving, confirmed, failed-to-save)
-  const [dataState, setDataState] = useState('draft'); // 'draft' | 'saving' | 'confirmed' | 'failed-to-save'
+  const [dataState, setDataState] = useState('draft');
+  // React state updates can be batched across multiple clicks in the same event turn.
+  const saveLocked = useRef(false);
+  const isSaveTerminal = dataState === 'confirmed' || dataState === 'already-saved';
   const [saveError, setSaveError] = useState(null);
   const [isTimeoutError, setIsTimeoutError] = useState(false);
   const [savedResult, setSavedResult] = useState(null);
@@ -83,9 +85,13 @@ export default function ConfirmScreen() {
 
   // 1. Authoritative Backend Extraction on Mount
   const performExtraction = useCallback(async () => {
+    if (saveLocked.current) return;
     setLoading(true);
+    setDraftId(null);
     setExtractionError(null);
     setSaveError(null);
+    setIsTimeoutError(false);
+    setDataState('draft');
     try {
       const response = await extractVisit(originalTranscript, languageCode);
       if (response) {
@@ -104,8 +110,9 @@ export default function ConfirmScreen() {
           // Store in extractedData so original response is never overwritten
           setExtractedData(response.fields);
 
-          // Restore previously edited values from sessionDraft if present, else empty
-          if (sessionDraft?.editedValues && Object.keys(sessionDraft.editedValues).length > 0) {
+          // Restore edits only for the same transcript and language.
+          if (sessionDraft?.originalTranscript === originalTranscript && sessionDraft.language === languageCode &&
+              sessionDraft.editedValues && Object.keys(sessionDraft.editedValues).length > 0) {
             setEditedValues(sessionDraft.editedValues);
             setReviewedFields(sessionDraft.reviewedFields || {});
             if (sessionDraft.selectedBeneficiaryId) {
@@ -384,8 +391,7 @@ export default function ConfirmScreen() {
 
   // 9. Confirm & Save Record Action
   const handleConfirmAndSave = async () => {
-    // Immediate double-submit guard (Prompt 5.2 & 5.3)
-    if (dataState === 'saving') return;
+    if (saveLocked.current || loading || extractionError || beneficiarySearchLoading) return;
 
     cancelSpeech();
 
@@ -430,9 +436,6 @@ export default function ConfirmScreen() {
       alert(`Please review the conflicting phrase for ${unreviewedConflictFields.join(', ')} before confirming.`);
       return;
     }
-
-    setDataState('saving');
-    setSaveError(null);
 
     const isNew = Boolean(isExplicitNewBeneficiary || !selectedBeneficiaryId);
     const existingId = selectedBeneficiaryId ? parseInt(selectedBeneficiaryId, 10) : null;
@@ -493,13 +496,24 @@ export default function ConfirmScreen() {
       },
     };
 
+    saveLocked.current = true;
+    setDataState('saving');
+    setSaveError(null);
     try {
       const result = await saveVisit(visitPayload);
-      setDataState('confirmed');
       setSavedResult(result);
+      setDraftId(null);
       setIsTimeoutError(false);
       clearDraft();
+      setDataState('confirmed');
     } catch (err) {
+      if (err.errorCode === 'draft_consumed') {
+        setDraftId(null);
+        setIsTimeoutError(false);
+        clearDraft();
+        setDataState('already-saved');
+        return;
+      }
       setDataState('failed-to-save');
       const isTimeout =
         err.name === 'AbortError' ||
@@ -530,6 +544,7 @@ export default function ConfirmScreen() {
         isExplicitNewBeneficiary,
         isBeneficiaryConfirmed: true,
       });
+      saveLocked.current = false;
     }
   };
 
@@ -541,6 +556,8 @@ export default function ConfirmScreen() {
           ? 'Saving confirmed visit record to database...'
           : dataState === 'confirmed'
           ? 'Visit record successfully confirmed and saved.'
+          : dataState === 'already-saved'
+          ? t('save_draft_consumed')
           : ''}
       </div>
 
@@ -571,7 +588,9 @@ export default function ConfirmScreen() {
                   : 'bg-amber-100 text-amber-900 border-amber-300'
               }`}
             >
-              {dataState === 'confirmed'
+              {dataState === 'already-saved'
+                ? t('save_draft_consumed')
+                : dataState === 'confirmed'
                 ? '✅ Confirmed & Saved'
                 : dataState === 'saving'
                 ? '⏳ Saving...'
@@ -638,6 +657,7 @@ export default function ConfirmScreen() {
               type="button"
               onClick={() =>
                 navigate(`/beneficiary/${savedResult.beneficiary_id}`, {
+                  replace: true,
                   state: { savedVisit: savedResult, message: 'Visit record saved successfully.' },
                 })
               }
@@ -647,7 +667,7 @@ export default function ConfirmScreen() {
             </button>
             <button
               type="button"
-              onClick={() => navigate('/')}
+              onClick={() => navigate('/', { replace: true })}
               className="w-full flex items-center justify-center gap-2 bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 font-bold py-3 px-4 rounded-xl text-xs transition-colors"
             >
               <span>🏠 Return to Dashboard (View Today's Follow-ups)</span>
@@ -656,6 +676,20 @@ export default function ConfirmScreen() {
         </div>
       )}
 
+      {dataState === 'already-saved' && (
+        <div className="bg-amber-50 border border-amber-300 rounded-2xl p-5 space-y-3 text-sm text-amber-950">
+          <p>{t(selectedBeneficiaryId ? 'save_verify_history' : 'save_verify_dashboard')}</p>
+          <button
+            type="button"
+            onClick={() => navigate(selectedBeneficiaryId ? `/beneficiary/${selectedBeneficiaryId}` : '/', { replace: true })}
+            className="w-full bg-amber-800 hover:bg-amber-900 text-white font-bold py-3 px-4 rounded-xl text-xs"
+          >
+            {t(selectedBeneficiaryId ? 'btn_check_history' : 'btn_return_dashboard')}
+          </button>
+        </div>
+      )}
+
+      {!isSaveTerminal && <>
       {/* 2. Mandatory Human Verification Notice */}
       <div className="bg-amber-50 border border-amber-300 rounded-xl p-3 text-xs text-amber-950 flex gap-2.5 items-start shadow-sm">
         <span className="text-base leading-none">⚠️</span>
@@ -1282,6 +1316,7 @@ export default function ConfirmScreen() {
           </div>
         </div>
       )}
+      </>}
     </div>
   );
 }
