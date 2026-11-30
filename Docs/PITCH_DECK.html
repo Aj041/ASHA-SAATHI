@@ -522,7 +522,7 @@
       </div>
       <div class="bullet-card">
         <strong>Server-Down Safety:</strong>
-        <span>In-flight visit drafts are preserved in the browser's session storage if connectivity drops; nothing is lost and zero corrupt data is saved.</span>
+        <span>The browser keeps draft state for the session. Server extraction temporarily stores the draft and transcript in SQLite. Expired drafts are cleaned up during a later extraction.</span>
       </div>
       <div class="bullet-card">
         <strong>Graceful Fallbacks:</strong>

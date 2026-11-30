@@ -34,7 +34,7 @@ let mockVisits = [...(MOCK_BENEFICIARY_HISTORY['BEN-101']?.visits || [])];
  */
 export const DRAFT_ERROR_MESSAGES = {
   unknown_draft: 'Extraction draft session not found. Please re-extract the visit.',
-  draft_expired: 'Draft session expired (30 min limit). Please tap Re-extract to generate a fresh draft.',
+  draft_expired: 'The server extraction draft expired. Please re-extract and review a fresh draft.',
   draft_consumed: 'This visit draft has already been saved and cannot be submitted again.',
   transcript_mismatch: 'Original transcript mismatch detected. Please re-extract with current transcript.',
   unresolved_clarification: 'There are unresolved clarification items. Please review and correct the required fields.',
@@ -109,7 +109,7 @@ async function request(endpoint, options = {}) {
     }
     // Genuine network failure (backend down, CORS, offline)
     throw new ApiError(
-      `Service unavailable. Visit is not saved. Offline mode is not available. Please verify backend connection at ${BASE_URL}.`,
+      `Service unavailable. Please verify the backend connection at ${BASE_URL}.`,
       0,
       true
     );

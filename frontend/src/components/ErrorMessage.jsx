@@ -1,9 +1,10 @@
 import React from 'react';
+import { useLanguage } from '../hooks/useLanguage';
 
 /**
  * Shared Error Message Component (Prompt 3.3)
  * Provides consistent, plain-language error messaging with retry and fallback actions.
- * Explicitly confirms when server is down that nothing was saved and no offline operation is promised.
+ * Explains connectivity errors without inferring the outcome of a save.
  * 
  * @param {Object} props
  * @param {string} props.title - Error heading
@@ -26,6 +27,7 @@ export default function ErrorMessage({
   onDismiss,
   className = '',
 }) {
+  const { t } = useLanguage();
   if (!message) return null;
 
   return (
@@ -51,7 +53,7 @@ export default function ErrorMessage({
 
       {isServerDown && (
         <div className="p-2 bg-red-100/70 border border-red-200 rounded-lg text-[10px] text-red-950 font-medium">
-          ℹ️ The server is currently unreachable. The visit is NOT saved and offline mode is not available. Your draft is kept on this device only, in this browser session. It is not saved on the server.
+          ℹ️ {t('server_unreachable')}
         </div>
       )}
 

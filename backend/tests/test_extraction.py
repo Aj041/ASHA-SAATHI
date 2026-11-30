@@ -509,6 +509,17 @@ class ExtractionApiTests(unittest.TestCase):
         self.assertEqual(duplicate.json()["detail"]["code"], "draft_consumed")
         self.assertEqual(self._saved_counts(), (1, 1, 2))
 
+    def test_default_draft_expiry_is_thirty_minutes(self):
+        now = datetime(2026, 12, 31, tzinfo=timezone.utc)
+        with patch.dict(os.environ), patch("app.services.api_service._utcnow", return_value=now):
+            os.environ.pop("EXTRACTION_DRAFT_TTL_SECONDS", None)
+            body = self._save_payload()
+        with get_db() as db:
+            draft = db.execute("SELECT original_transcript, expires_at FROM extraction_drafts WHERE draft_id=?",
+                               (body["draft_id"],)).fetchone()
+            self.assertEqual(draft["original_transcript"], body["visit"]["transcript"])
+            self.assertEqual(datetime.fromisoformat(draft["expires_at"]), now + timedelta(minutes=30))
+
     def test_lost_save_response_retry_preserves_consumed_marker_after_expiry_cleanup(self):
         now = datetime(2026, 12, 31, tzinfo=timezone.utc)
         with patch("app.services.api_service._utcnow", return_value=now), patch.dict(
@@ -523,14 +534,29 @@ class ExtractionApiTests(unittest.TestCase):
             response = self.client.post("/api/visits", json=expired)
             self.assertEqual(response.status_code, 410)
             self.assertEqual(response.json()["detail"]["code"], "draft_expired")
+            with get_db() as db:
+                row = db.execute("SELECT original_transcript, extracted_data, expires_at FROM extraction_drafts WHERE draft_id=?",
+                                 (expired["draft_id"],)).fetchone()
+                self.assertEqual(row["original_transcript"], expired["visit"]["transcript"])
+                self.assertIsNotNone(row["extracted_data"])
+                self.assertEqual(datetime.fromisoformat(row["expires_at"]), now + timedelta(minutes=1))
             self._save_payload()  # Normal extraction runs the cleanup.
             retry = self.client.post("/api/visits", json=body)
             self.assertEqual(retry.status_code, 409)
             self.assertEqual(retry.json()["detail"]["code"], "draft_consumed")
             self.assertEqual(self.client.post("/api/visits", json=expired).status_code, 404)
+            with get_db() as db:
+                marker = db.execute("""SELECT original_transcript, extracted_data, unresolved_fields, saved_visit_id
+                                     FROM extraction_drafts WHERE draft_id=?""", (body["draft_id"],)).fetchone()
+                self.assertEqual(tuple(marker)[:3], (None, None, None))
+                visit = db.execute("SELECT transcript FROM visits WHERE id=?", (marker["saved_visit_id"],)).fetchone()
+                self.assertEqual(visit["transcript"], body["visit"]["transcript"])
+                self.assertIsNone(db.execute("SELECT 1 FROM extraction_drafts WHERE draft_id=?",
+                                             (expired["draft_id"],)).fetchone())
         self.assertEqual(self._saved_counts(), (1, 1, 2))
 
         with patch("app.services.api_service._utcnow", return_value=now + timedelta(days=7, seconds=1)):
+            self.assertEqual(self.client.post("/api/visits", json=body).status_code, 409)
             self._save_payload()
             self.assertEqual(self.client.post("/api/visits", json=body).status_code, 404)
         self.assertEqual(self._saved_counts(), (1, 1, 2))

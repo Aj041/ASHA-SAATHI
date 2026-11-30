@@ -91,7 +91,7 @@ export default function RecordScreen() {
   const handleDeleteDraft = () => {
     const hasText = Boolean((rawTranscriptRef.current || currentText).trim());
     if (hasText) {
-      if (!window.confirm('Are you sure you want to delete this draft? The transcript will be permanently discarded.')) {
+      if (!window.confirm(t('clear_browser_draft_confirm'))) {
         return;
       }
     }
@@ -332,7 +332,7 @@ export default function RecordScreen() {
           className="w-full text-xs p-3 border border-slate-300 rounded-lg bg-slate-50 text-slate-700 focus:bg-white focus:ring-2 focus:ring-emerald-500 leading-relaxed font-sans"
         />
         <p className="text-[10px] text-slate-400">
-          Draft is kept on this device only, in this browser session.
+          {t('draft_browser_storage')} {t('draft_server_storage')}
         </p>
 
         {/* Continue, Cancel & Delete Draft Buttons (Prompt 3.3) */}
@@ -357,11 +357,11 @@ export default function RecordScreen() {
             <button
               type="button"
               onClick={handleDeleteDraft}
-              aria-label="Delete stored visit draft"
+              aria-label={t('clear_browser_draft')}
               className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors min-h-[44px] focus:outline-none focus:ring-2 focus:ring-red-400"
-              title="Delete stored draft and clear transcript"
+              title={t('clear_browser_draft')}
             >
-              🗑️ Delete Draft
+              🗑️ {t('clear_browser_draft')}
             </button>
           </div>
         </div>

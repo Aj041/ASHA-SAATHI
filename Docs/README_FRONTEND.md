@@ -24,13 +24,13 @@ npm test
 npm run build
 ```
 
-The dev server normally listens on port 5173. Open `http://127.0.0.1:5173` when using the host flag above. Ensure the backend is healthy before exercising real-mode calls. For a real-API build, set both mock flags to `false` before running the build. Set `VITE_API_BASE_URL=/` for a same-origin build. Vite resolves these settings at build time, so rebuild after changes. The build writes `frontend/dist/`. The frontend tests use mocks, and CI sets both mock flags to `true` for that step. The verified suite contains 69 tests.
+The dev server normally listens on port 5173. Open `http://127.0.0.1:5173` when using the host flag above. Ensure the backend is healthy before exercising real-mode calls. For a real-API build, set both mock flags to `false` before running the build. Set `VITE_API_BASE_URL=/` for a same-origin build. Vite resolves these settings at build time, so rebuild after changes. The build writes `frontend/dist/`. The frontend tests use mocks, and CI sets both mock flags to `true` for that step. The verified suite contains 70 tests.
 
 ## Review screens
 
 The client submits the original transcript and adapts the backend draft into display fields. It shows supplied verbatim excerpts and their field sources. A missing excerpt leaves the evidence area empty. The overall mode and individual field sources can differ. An ambiguous measurement remains uncertain until corrected. The server still verifies its own clarification blockers when saving.
 
-The client stores unsaved edits in browser session storage. The backend also stores a temporary draft and assigns its own expiry. For an uncertain network save outcome, check beneficiary history. A retry that returns `draft_consumed` indicates the draft already saved. See [integration details](../backend/CONTRACT_ALIGNMENT.md).
+The browser keeps draft state in session storage. Server extraction also stores the draft and transcript temporarily in SQLite. Clearing the browser copy leaves the server copy subject to its own expiry and cleanup during a later extraction. For an uncertain network save outcome, check beneficiary history before retrying. A `draft_consumed` response indicates that the draft already saved. See the [API retention details](../backend/API_CONTRACT.md#extraction-drafts-and-confirmed-saves).
 
 ## Speech and device checks
 

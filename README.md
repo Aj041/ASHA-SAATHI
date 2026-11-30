@@ -98,7 +98,7 @@ Restart the development backend or run `docker compose up -d --force-recreate ap
 
 ## Tests and benchmark
 
-The local verification run passed **89 backend tests and 69 frontend tests**. From the indicated directories:
+The local verification run passed **90 backend tests and 70 frontend tests**. From the indicated directories:
 
 | Directory | Command |
 | --- | --- |
@@ -126,7 +126,7 @@ The synthetic benchmark contains 40 manually labeled transcripts, eight each in 
 
 - Anyone who can reach the API can access or modify records. Keep the demo on loopback. Compose binds to `127.0.0.1` by default. `ASHA_BIND_HOST` is an explicit deployment override. CORS and draft IDs serve browser and save-integrity purposes respectively.
 - The Docker app runs as a non-root user with a read-only root filesystem, dropped capabilities, and privilege escalation disabled. The backend limits API bodies to 256 KiB, omits raw request values from validation errors, and suppresses sensitive Groq debug logging. Docker disables access logs. Docker administrators can inspect container environment variables.
-- Clearing a browser draft leaves server-side data subject to its own lifecycle. Expired server drafts are cleaned up on later extraction requests. Confirmed visits retain the transcript in SQLite. A successful draft save clears its temporary payload and keeps a replay marker for seven days.
+- Browser draft state is session-local. Server extraction also stores the pending draft and original transcript in SQLite. Clearing the browser draft does not delete the server copy. Expiry blocks saving, and a later extraction removes the expired row. A successful save clears the temporary payload and leaves a replay marker eligible for cleanup after seven days. The confirmed visit retains its transcript in SQLite.
 - Speech recognition and voice availability depend on the browser, device, language setting, and network. The browser may use its own speech service. The sound meter shows microphone activity. Typing and pasting remain available.
 - Phrase coverage, date parsing, and same-script name suggestions are limited. Some server clarification fields have no corresponding inline editor. If blocked, correct the source description and re-extract. Review all values before confirming.
 - The prototype supports clerical recording and follow-up tracking. Offline synchronization, production identity and role-based access, operational audit trails, retention and backup workflows, health-registry integration, and independent clinical and security validation are deferred.

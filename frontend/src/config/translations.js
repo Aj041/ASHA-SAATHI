@@ -125,6 +125,14 @@ export const TRANSLATIONS = {
 
     // Shared labels
     screen_label: 'Screen:',
+    browser_draft_label: 'Browser draft',
+    draft_browser_storage: 'Browser draft state is kept for this browser session.',
+    draft_server_storage: 'Server extraction temporarily stores the draft and transcript in server-side SQLite. Expired drafts are removed during a later extraction.',
+    clear_browser_draft: 'Clear browser draft',
+    clear_browser_draft_confirm: 'Clear the draft from this browser session? Any server draft follows its own expiry and cleanup.',
+    server_unreachable: 'The app could not reach the server. Offline saving is unavailable.',
+    save_unconfirmed: 'Save could not be confirmed',
+    save_outcome_unknown: 'The save outcome is unknown. Check beneficiary history before retrying.',
   },
 
   'hi-IN': {
@@ -247,6 +255,14 @@ export const TRANSLATIONS = {
 
     // Shared labels
     screen_label: 'स्क्रीन:',
+    browser_draft_label: 'ब्राउज़र का ड्राफ़्ट',
+    draft_browser_storage: 'ब्राउज़र में ड्राफ़्ट की स्थिति इस सत्र के लिए रखी जाती है।',
+    draft_server_storage: 'विवरण निकालते समय सर्वर ड्राफ़्ट और लिखित प्रतिलिपि को अपने SQLite डेटाबेस में अस्थायी रूप से रखता है। समय सीमा पार कर चुके ड्राफ़्ट बाद में विवरण निकालने के दौरान हटाए जाते हैं।',
+    clear_browser_draft: 'ब्राउज़र का ड्राफ़्ट हटाएँ',
+    clear_browser_draft_confirm: 'इस ब्राउज़र सत्र से ड्राफ़्ट हटाएँ? सर्वर पर मौजूद ड्राफ़्ट की समय सीमा और सफ़ाई अलग से लागू होती है।',
+    server_unreachable: 'ऐप सर्वर से जुड़ नहीं सका। ऑफ़लाइन सहेजने की सुविधा उपलब्ध नहीं है।',
+    save_unconfirmed: 'सहेजे जाने की पुष्टि नहीं हो सकी',
+    save_outcome_unknown: 'पता नहीं कि रिकॉर्ड सहेजा गया या नहीं। दोबारा कोशिश करने से पहले लाभार्थी का इतिहास देखें।',
   },
 
   'kn-IN': {
@@ -369,5 +385,13 @@ export const TRANSLATIONS = {
 
     // Shared labels
     screen_label: 'ಸ್ಕ್ರೀನ್:',
+    browser_draft_label: 'ಬ್ರೌಸರ್‌ನ ಕರಡು',
+    draft_browser_storage: 'ಕರಡಿನ ಸ್ಥಿತಿಯನ್ನು ಈ ಬ್ರೌಸರ್ ಸೆಷನ್‌ಗಾಗಿ ಉಳಿಸಲಾಗುತ್ತದೆ.',
+    draft_server_storage: 'ವಿವರಗಳನ್ನು ಹೊರತೆಗೆಯುವಾಗ ಸರ್ವರ್ ಕರಡು ಮತ್ತು ಲಿಖಿತ ಪ್ರತಿಯನ್ನು ತನ್ನ SQLite ಡೇಟಾಬೇಸ್‌ನಲ್ಲಿ ತಾತ್ಕಾಲಿಕವಾಗಿ ಉಳಿಸುತ್ತದೆ. ಅವಧಿ ಮುಗಿದ ಕರಡುಗಳನ್ನು ನಂತರದ ವಿವರ ಹೊರತೆಗೆಯುವಿಕೆಯ ವೇಳೆ ತೆಗೆದುಹಾಕಲಾಗುತ್ತದೆ.',
+    clear_browser_draft: 'ಬ್ರೌಸರ್‌ನ ಕರಡು ತೆರವುಗೊಳಿಸಿ',
+    clear_browser_draft_confirm: 'ಈ ಬ್ರೌಸರ್ ಸೆಷನ್‌ನಿಂದ ಕರಡನ್ನು ತೆರವುಗೊಳಿಸಬೇಕೇ? ಸರ್ವರ್‌ನಲ್ಲಿರುವ ಕರಡಿಗೆ ಪ್ರತ್ಯೇಕ ಅವಧಿ ಮತ್ತು ತೆರವು ಪ್ರಕ್ರಿಯೆ ಅನ್ವಯಿಸುತ್ತದೆ.',
+    server_unreachable: 'ಅಪ್ಲಿಕೇಶನ್‌ಗೆ ಸರ್ವರ್ ಸಂಪರ್ಕ ಸಿಗಲಿಲ್ಲ. ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿ ಉಳಿಸುವ ಸೌಲಭ್ಯ ಲಭ್ಯವಿಲ್ಲ.',
+    save_unconfirmed: 'ಉಳಿಸಲಾಗಿದೆಯೇ ಎಂದು ದೃಢಪಡಿಸಲಾಗಲಿಲ್ಲ',
+    save_outcome_unknown: 'ದಾಖಲೆ ಉಳಿಸಲಾಗಿದೆಯೇ ಎಂಬುದು ತಿಳಿದಿಲ್ಲ. ಮತ್ತೆ ಪ್ರಯತ್ನಿಸುವ ಮೊದಲು ಫಲಾನುಭವಿಯ ಇತಿಹಾಸವನ್ನು ಪರಿಶೀಲಿಸಿ.',
   },
 };

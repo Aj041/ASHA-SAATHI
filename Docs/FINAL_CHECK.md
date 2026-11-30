@@ -11,7 +11,7 @@ Use the [Docker runbook](DOCKER_CHECK.md) to start a keyless local instance. Use
 | Evidence absent | Omit weight and follow-up details. Verify missing optional fields have no quotes or source labels. | |
 | Conflict blocking | Extract `Fictional Anita, BP 118/78, BP 124/82, weight 54 kg, weight 55 kg`. Both measurements remain uncertain. Attempt to save after correcting only BP, then supply an explicit valid weight correction and check that the save can proceed. | |
 | Expiry and interrupted save | Use a fictional draft to exercise retry. After a timeout, check history before opening a new draft. A consumed draft rejects a repeated save. Re-extract an expired draft and review it again. | |
-| Draft recovery | Edit a field and reload in the same browser session. Verify the stored edits can be resumed and that the server draft may still expire independently. | |
+| Draft recovery and disclosure | Edit a field and reload in the same browser session. Verify the stored edits can be resumed. Check that the disclosure describes both browser session state and temporary SQLite drafts with transcripts, and that the clear action is scoped to the browser. | |
 | Persistence | Stop and recreate the container using the same Compose project. Confirm history still contains the saved visit. | |
 | Layout and keyboard | Use keyboard navigation and a narrow mobile viewport. Check focus, field editing, evidence details, and the save controls. | |
 

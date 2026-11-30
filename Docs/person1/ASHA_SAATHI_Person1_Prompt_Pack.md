@@ -608,7 +608,7 @@ REQUIREMENTS
 - One shared error component: plain-language message, retry button, and the option to continue with a typed transcript where relevant. No fake success anywhere.
 - Preserve the current draft (transcript, extracted data, edits) in the session (sessionStorage, wrapped in try/catch) so a refresh or failed save does not lose it. Offer "Resume draft" on return.
 - Visible Cancel and Delete draft controls on the record and confirm screens (PRD requirement). Deleting clears the stored draft. A cancelled or deleted draft is never saved.
-- Server down: a clear banner says the save is unavailable and nothing has been saved. Do not promise offline operation.
+- Server unreachable: explain that offline saving is unavailable and ask the worker to check history if the save outcome is unknown. Browser draft state and temporary server drafts have separate lifecycles.
 - A data status badge (draft, confirmed, failed-to-save) on every draft and saved record.
 
 ACCEPTANCE TEST

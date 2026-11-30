@@ -373,7 +373,7 @@ export default function ConfirmScreen() {
 
   const handleDeleteDraft = () => {
     const confirmed = window.confirm(
-      'Are you sure you want to permanently delete this visit draft? All extracted and edited values will be discarded.'
+      t('clear_browser_draft_confirm')
     );
     if (confirmed) {
       cancelSpeech();
@@ -512,9 +512,11 @@ export default function ConfirmScreen() {
         );
       setIsTimeoutError(isTimeout);
       setSaveError(
-        isTimeout
-          ? 'Save timed out. The server outcome is unknown. Please check Beneficiary History before retrying to prevent duplicate records.'
-          : (err.message || 'Failed to save visit record. Please retry.')
+        err.isNetworkError
+          ? `${t('server_unreachable')} ${t('save_outcome_unknown')}`
+          : isTimeout
+            ? t('save_outcome_unknown')
+            : (err.message || t('save_unconfirmed'))
       );
       // Keep draft preserved in session storage on failure so it survives reload/retry (Prompt 3.3 & 5.2)
       saveDraft({
@@ -574,13 +576,16 @@ export default function ConfirmScreen() {
                 : dataState === 'saving'
                 ? '⏳ Saving...'
                 : dataState === 'failed-to-save'
-                ? '❌ Failed to Save (Draft Preserved)'
+                ? `⚠️ ${t('save_unconfirmed')}`
                 : '📝 Draft (Reviewing)'}
             </span>
-            <p className="text-[11px] text-slate-500">
-              {t('confirm_subtitle')} (kept on this device only, in this browser session)
-            </p>
+            {dataState === 'draft' && <p className="text-[11px] text-slate-500">{t('confirm_subtitle')}</p>}
           </div>
+          {dataState === 'draft' && (
+            <p className="text-[11px] text-slate-600 mt-2">
+              {t('draft_browser_storage')} {t('draft_server_storage')}
+            </p>
+          )}
         </div>
         <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
           /confirm
@@ -1140,8 +1145,8 @@ export default function ConfirmScreen() {
           {dataState === 'failed-to-save' && (
             <div className="space-y-2 animate-fadeIn">
               <ErrorMessage
-                title="Visit Not Saved (State: failed-to-save)"
-                message={saveError || 'Connection to health record backend failed. This visit is not saved and offline mode is not available.'}
+                title={t('save_unconfirmed')}
+                message={saveError || t('save_outcome_unknown')}
                 onRetry={handleConfirmAndSave}
                 retryLabel="🔄 Retry Save"
                 isServerDown={
@@ -1153,10 +1158,10 @@ export default function ConfirmScreen() {
               />
               <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 space-y-1">
                 <p className="font-bold flex items-center gap-1.5">
-                  <span>💾</span> Draft Kept On This Device Only
+                  <span>💾</span> {t('browser_draft_label')}
                 </p>
                 <p className="text-[11px] text-amber-900 leading-relaxed">
-                  Your visit draft is kept on this device only, in this browser session. It is not saved on the server. The visit is not saved and offline mode is not available.
+                  {t('draft_browser_storage')} {t('draft_server_storage')}
                 </p>
               </div>
 
@@ -1267,11 +1272,11 @@ export default function ConfirmScreen() {
                 type="button"
                 onClick={handleDeleteDraft}
                 disabled={dataState === 'saving'}
-                aria-label="Delete stored visit draft"
+                aria-label={t('clear_browser_draft')}
                 className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[44px] focus:outline-none focus:ring-2 focus:ring-red-400"
-                title="Permanently discard and delete this draft"
+                title={t('clear_browser_draft')}
               >
-                🗑️ Delete Draft
+                🗑️ {t('clear_browser_draft')}
               </button>
             </div>
           </div>

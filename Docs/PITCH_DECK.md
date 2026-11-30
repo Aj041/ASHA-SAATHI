@@ -79,7 +79,7 @@
 
 - **Zero-Cost Keyless Default:** Fully functional deterministic extraction mode requires zero third-party API keys and incurs zero cloud LLM fees.
 - **Optional Groq LLM Extraction:** Fast, low-latency third-party inference *(verify current free tier limits and rate ceilings before production submission)*.
-- **Server-Down Safety:** In-flight visit drafts are preserved in the browser's session storage if connectivity drops; nothing is lost and zero corrupt data is saved.
+- **Draft recovery:** The browser keeps draft state for the session. Server extraction also temporarily stores the draft and transcript in SQLite. Expired server drafts are cleaned up during a later extraction.
 - **Graceful Fallbacks:** If voice dictation fails or ambient field noise interferes, workers seamlessly continue via direct keyboard typing or one-touch preset cards.
 
 > **Speaker Note:** "Unlike brittle cloud-only prototypes, ASHA Saathi preserves drafts through connection drops and operates completely free without mandatory API subscriptions."

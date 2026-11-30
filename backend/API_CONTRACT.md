@@ -174,7 +174,9 @@ See the [Groq setup instructions](../README.md#optional-groq). AI is disabled by
 
 Fallback diagnostics log only a reason code (for example `ai_disabled`, `missing_api_key`, `sdk_missing`, `timeout`, `rate_limit`, `invalid_json`, `invalid_schema`, `unsupported_evidence`, or `merged_output_validation_failed`). They never include the key, transcript, exception text, or generated field values.
 
-`POST /api/visits/extract` now persists a temporary extraction draft and adds `draft_id` (UUID string) to the existing response. It does not create a beneficiary, visit, or follow-up. Drafts expire after 30 minutes by default; set `EXTRACTION_DRAFT_TTL_SECONDS` to an integer from 60 to 86400. Timestamps are UTC and timezone-aware. Expired rows are cleaned up during later extraction requests. Successful saves clear the draft transcript and extraction payload while retaining a small replay marker for seven days.
+`POST /api/visits/extract` stores the pending draft and original transcript in SQLite and returns its UUID `draft_id`. Browser session state is separate. Clearing it leaves the SQLite row subject to the server's cleanup rules. The draft expires after 30 minutes by default. Set `EXTRACTION_DRAFT_TTL_SECONDS` to an integer from 60 to 86400 to change that period. Timestamps are UTC.
+
+An attempted save of an expired pending draft returns `410 draft_expired` while the row exists. A later extraction removes the expired row, after which the ID returns `404 unknown_draft`. On a successful save, the transaction clears the draft transcript, extraction payload, and blocker list. The confirmed visit retains its transcript in SQLite. The consumed marker returns `409 draft_consumed` until a later extraction removes it once it is older than seven days.
 
 Example extraction response (existing fields omitted here only for brevity):
 
