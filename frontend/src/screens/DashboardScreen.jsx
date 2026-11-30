@@ -119,7 +119,7 @@ export default function DashboardScreen() {
 
   // Handle discard draft (Prompt 3.3)
   const handleDiscardDraft = () => {
-    if (window.confirm('Are you sure you want to discard this in-progress visit draft? All unconfirmed data will be deleted.')) {
+    if (window.confirm(t('clear_browser_draft_confirm'))) {
       clearDraft();
       setActiveDraft(null);
     }
@@ -210,12 +210,12 @@ export default function DashboardScreen() {
               <span>📝</span> In-Progress Visit Draft Found
             </span>
             <span className="text-[10px] bg-amber-200 text-amber-900 font-bold px-2 py-0.5 rounded uppercase tracking-wider">
-              Kept On This Device Only
+              {t('browser_draft_label')}
             </span>
           </div>
 
           <p className="text-[10px] text-amber-800">
-            Unsaved draft kept on this device only, in this browser session.
+            {t('draft_browser_storage')} {t('draft_server_storage')}
           </p>
 
           <p className="text-[11px] text-amber-900 line-clamp-2 italic">
@@ -234,12 +234,12 @@ export default function DashboardScreen() {
             <button
               type="button"
               onClick={handleDiscardDraft}
-              aria-label="Permanently discard in-progress visit draft"
+              aria-label={t('clear_browser_draft')}
               className="bg-white hover:bg-red-50 text-red-700 border border-red-300 font-bold py-2.5 px-3 rounded-xl transition-colors min-h-[44px] flex items-center justify-center gap-1 text-xs focus:outline-none focus:ring-2 focus:ring-red-500 focus:ring-offset-1"
-              title="Permanently discard this draft"
+              title={t('clear_browser_draft')}
             >
               <span>🗑️</span>
-              <span>Discard</span>
+              <span>{t('clear_browser_draft')}</span>
             </button>
           </div>
         </div>

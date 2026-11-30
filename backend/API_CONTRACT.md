@@ -3,7 +3,9 @@
 Base URL: `http://localhost:8000`  
 Interactive Swagger UI: `http://localhost:8000/docs`
 
-All JSON uses `snake_case`. Dates use `YYYY-MM-DD`; timestamps are ISO 8601. Error responses use FastAPI's shape, for example `{"detail":"Beneficiary not found"}`. Request validation errors return HTTP 422 with a `detail` array. The API currently has no authentication or authorization; do not expose it to untrusted networks or use real patient records.
+All JSON uses `snake_case`. Dates use `YYYY-MM-DD`; timestamps are ISO 8601. Error responses use FastAPI's shape, for example `{"detail":"Beneficiary not found"}`. Request validation errors return HTTP 422 with a `detail` array containing `loc`, `msg`, and `type`. Unexpected API failures return a generic HTTP 500. API bodies over 256 KiB return HTTP 413 with `{"detail":"Request body too large"}`, including for streamed uploads.
+
+Use fictional data only. This prototype has no production authentication or authorization. Anyone who can reach the API can access records. Docker Compose binds to loopback by default. Extraction creates a temporary SQLite draft, confirmed visits retain transcripts, and Groq mode sends transcripts to the configured third-party provider.
 
 ## Shared values and workflow
 
@@ -13,7 +15,7 @@ All JSON uses `snake_case`. Dates use `YYYY-MM-DD`; timestamps are ISO 8601. Err
 - Follow-up statuses: `pending`, `completed`, `cancelled` (default `pending`).
 - Saved beneficiary names and transcripts must contain non-whitespace text. Extraction may return a null beneficiary name until the worker identifies the person. Ages must be non-negative integers.
 - Unknown observations must be `null` or omitted; the frontend must not infer missing values. `observations` accepts keys such as `systolic_bp`, `diastolic_bp`, `temperature_celsius`, `weight_kg`, `pregnancy_month`, and `pregnancy_weeks`, plus other observation keys.
-- The intended flow is to collect a transcript, display extracted/corrected fields for the worker to review, and only save after explicit confirmation. Deterministic extraction is available at `POST /api/visits/extract`; it never writes to the database.
+- The worker reviews and corrects the extracted fields before confirming. `POST /api/visits/extract` stores a temporary draft only. Confirmed records are written by `POST /api/visits`.
 - Select an existing beneficiary by `beneficiary_id`. To create a new beneficiary, omit the ID and explicitly set `create_beneficiary: true`; the API always creates a separate record and never merges on name alone.
 
 ## Endpoints
@@ -131,7 +133,10 @@ Success `200`:
   "extracted_data":{"beneficiary_id":null,"beneficiary_name":"Anita","age":25,"category":"pregnant","village":null,"visit_date":"2026-11-28","language":"en-IN","transcript":"Anita, age 25, pregnant, BP 118/78, weight 54 kg, follow-up tomorrow.","observations":{"systolic_bp":118,"diastolic_bp":78,"weight_kg":54.0},"services":[],"notes":null,"followups":[{"due_date":"2026-11-29","reason":"Follow-up"}],"unresolved_fields":[]},
   "field_status":{"beneficiary_name":"stated","beneficiary_id":"missing","age":"stated","category":"stated","village":"missing","observations.systolic_bp":"stated","observations.diastolic_bp":"stated","observations.weight_kg":"stated","observations.temperature_celsius":"missing","observations.pregnancy_month":"missing","observations.pregnancy_weeks":"missing","observations.vaccination_status":"missing","services":"missing","followups":"stated","services.iron_tablets":"missing","services.folic_acid_tablets":"missing","services.vaccination":"missing","services.weight_measured":"missing","services.blood_pressure_measured":"missing","services.counselling":"missing","services.home_visit":"missing"},
   "missing_fields":[],"clarification_questions":[],
-  "needs_clarification":false,"confirmation_text":"Beneficiary: Anita. Category: pregnant. Age: 25. Blood pressure: 118/78. Weight: 54.0 kg. Next follow-up: 2026-11-29. Please review and confirm; this has not been saved.","mode":"demo","is_demo_mode":true
+  "needs_clarification":false,"confirmation_text":"Beneficiary: Anita. Category: pregnant. Age: 25. Blood pressure: 118/78. Weight: 54.0 kg. Next follow-up: 2026-11-29. Please review and confirm; this has not been saved.","mode":"demo","is_demo_mode":true,
+  "extraction_source":"deterministic",
+  "field_evidence":{"beneficiary_name":"Anita","observations.systolic_bp":"BP 118/78","observations.diastolic_bp":"BP 118/78","observations.weight_kg":"weight 54 kg"},
+  "field_sources":{"beneficiary_name":"deterministic","observations.systolic_bp":"deterministic","observations.diastolic_bp":"deterministic","observations.weight_kg":"deterministic"}
 }
 ```
 
@@ -143,6 +148,9 @@ Follow-up parsing supports explicit relative phrases such as `eradu vara nantara
 
 Supported English baseline includes explicit age, name, category, village and beneficiary ID phrases; pregnancy months/weeks; numeric or common spoken blood pressure; weight with kg; temperature with Celsius; explicitly completed or negated services; and relative follow-up intervals plus ISO and day/month/year dates. Relative dates use `visit_date`, or the current `Asia/Kolkata` date when omitted. Ambiguous slash dates trigger clarification.
 
+The extraction response also includes optional provenance metadata. The response-level field `extraction_source` is either `deterministic` or `groq`, consistent with `mode`. The `field_evidence` map uses `field_status` paths and contains verbatim transcript excerpts for retained values when an excerpt can be tied to the field. The `field_sources` map identifies the extractor that supplied each evidenced value, including deterministic fields retained in a Groq response. An absent entry means supporting evidence was unavailable or the field was withheld. These maps carry no confidence scores.
+
+
 Hindi and Kannada support is phrase-based and limited to included dictionaries for common category, age, pregnancy, blood-pressure, weight/temperature labels, service and follow-up phrases. Native digits and selected common number words are recognized. Code-mixed English/Hindi and English/Kannada pregnancy durations work when an explicit month or week term and pregnancy descriptor are present; a separate follow-up clause does not replace that duration. Comma-delimited Indic names are read using Unicode letter and combining-mark categories and NFC normalization, preserving the original script. This is not unrestricted speech understanding: unsupported expressions stay unextracted and may prompt a beneficiary or field clarification. Confirmation text is localized for supported summary fields; some specific clarifications may still use English.
 
 The frontend should retain `draft_id` and the original transcript, let the worker correct `extracted_data`, keep unknown values null, and resolve every listed clarification before saving. Submit the same draft ID with the corrected draft to `POST /api/visits` and `confirmed: true`; include `create_beneficiary: true` only when the worker explicitly chooses a new beneficiary. Extraction stores only a temporary draft; it never creates beneficiaries, confirmed visits, or follow-ups.
@@ -153,28 +161,22 @@ The frontend should retain `draft_id` and the original transcript, let the worke
 
 ## Browser CORS
 
-The backend allows `http://localhost:5173` and `http://127.0.0.1:5173` by default, with GET/POST/PATCH and Accept/Content-Type headers. `CORS_ORIGINS` can specify additional comma-separated development origins. Credentials are not enabled. CORS does not authenticate API users; keep this unauthenticated prototype on a trusted local network and use synthetic records only.
+The backend allows `http://localhost:5173` and `http://127.0.0.1:5173` by default, with GET/POST/PATCH and Accept/Content-Type headers. A nonempty `CORS_ORIGINS` replaces the default list with comma-separated origins. Credentialed CORS is disabled. Keep this unauthenticated prototype on loopback and use fictional records only.
 # Extraction drafts and confirmed saves
 
 ## Optional Groq extraction
 
 The Groq provider uses the official Python SDK and JSON Object Mode (`response_format: {"type":"json_object"}`), then validates the JSON with the local Pydantic candidate schema and evidence checks. Its default model is `openai/gpt-oss-20b`. No new frontend request or response fields are required; the existing extraction response uses `mode` and `is_demo_mode` to report the active result. Draft IDs and server-side save validation are unchanged.
 
-Set `AI_ENABLED=true`, `GROQ_API_KEY`, `GROQ_MODEL=openai/gpt-oss-20b`, and `AI_TIMEOUT_SECONDS=8` in `backend/.env` (copy `backend/.env.example`). Install the official SDK through the pinned `requirements.txt`. AI is disabled by default. With AI disabled or the key missing, startup and extraction remain keyless and deterministic. Timeouts (bounded to 0.5–60 seconds), rate limits, SDK/network failures, invalid JSON/schema, and evidence failures fall back to deterministic extraction. No transcript is written to logs by this integration. When enabled, transcripts are sent to Groq for processing; use synthetic data for development and demos.
-
-PowerShell setup from `backend`:
-
-```powershell
-Copy-Item .env.example .env
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-# Edit .env: set AI_ENABLED=true and add your GROQ_API_KEY.
-```
+See the [Groq setup instructions](../README.md#optional-groq). AI is disabled by default. Startup and extraction remain keyless and deterministic when AI is disabled or the key is missing. Timeouts (bounded to 0.5–60 seconds), rate limits, SDK/network failures, invalid JSON/schema, and evidence failures trigger deterministic fallback. When enabled, Groq receives the transcript. Use fictional data only.
 
 `mode: "ai"` means a Groq response passed Pydantic validation and included at least one verified claim; it remains `ai` when validated values happen to match deterministic extraction. `is_demo_mode` is computed from `mode`. Core values without exact quoted evidence, required field labels/units, or valid field constraints cause deterministic fallback. Unsupported optional service claims are discarded individually; they cannot invalidate supported AI fields or be persisted. Explicit value disagreements become uncertain clarification blockers. This is conservative extraction validation, not clinical verification.
 
 Fallback diagnostics log only a reason code (for example `ai_disabled`, `missing_api_key`, `sdk_missing`, `timeout`, `rate_limit`, `invalid_json`, `invalid_schema`, `unsupported_evidence`, or `merged_output_validation_failed`). They never include the key, transcript, exception text, or generated field values.
 
-`POST /api/visits/extract` now persists a temporary extraction draft and adds `draft_id` (UUID string) to the existing response. It does not create a beneficiary, visit, or follow-up. Drafts expire after 30 minutes by default; set `EXTRACTION_DRAFT_TTL_SECONDS` to an integer from 60 to 86400. Timestamps are UTC and timezone-aware. Expired rows are cleaned up during later extraction requests. Successful saves clear the draft transcript and extraction payload while retaining a small replay marker for seven days.
+`POST /api/visits/extract` stores the pending draft and original transcript in SQLite and returns its UUID `draft_id`. Browser session state is separate. Clearing it leaves the SQLite row subject to the server's cleanup rules. The draft expires after 30 minutes by default. Set `EXTRACTION_DRAFT_TTL_SECONDS` to an integer from 60 to 86400 to change that period. Timestamps are UTC.
+
+An attempted save of an expired pending draft returns `410 draft_expired` while the row exists. A later extraction removes the expired row, after which the ID returns `404 unknown_draft`. On a successful save, the transaction clears the draft transcript, extraction payload, and blocker list. The confirmed visit retains its transcript in SQLite. The consumed marker returns `409 draft_consumed` until a later extraction removes it once it is older than seven days.
 
 Example extraction response (existing fields omitted here only for brevity):
 
@@ -190,8 +192,6 @@ For extraction-based saving, send the same `draft_id` with the corrected `visit`
 
 Draft save errors use `{"detail":{"code":"...","message":"..."}}`: `unknown_draft` (404; re-extract), `draft_expired` (410; re-extract and review), `draft_consumed` (409; fetch saved state/history instead of retrying), `transcript_mismatch` (422; restore original transcript), `unresolved_clarification` (422; correct the listed fields), `invalid_correction` (422; restore authoritative language/date), `invalid_beneficiary` (400 when creation confirmation is missing, 404 for an unknown selected beneficiary), and `unconfirmed_save` (400; review and confirm). Invalid structured models return FastAPI 422 validation details. Failed validation or database work rolls back the draft claim and all visit records. Repeated successful submissions get 409 and cannot create duplicate visits.
 
-`draft_id` remains optional temporarily for backward compatibility. Requests without it use the legacy direct-save path and are not protected by server-tracked extraction blockers or replay protection. This is an explicit integrity bypass. After Person 1 integrates draft state, make `draft_id` required for extraction saves; retain a separate, clearly identified manual-entry review flow if needed. `confirmed` represents client assertion and does not prove worker identity or human review.
-
-Set `REQUIRE_EXTRACTION_DRAFT=true` to reject saves without a draft ID (`draft_required`, 400). The default is `false` for the frontend transition period; only server environment configuration controls this behavior. Draft related codes currently use `draft_expired` and `draft_consumed` for compatibility with this contract (some client SDKs may call these `expired_draft` and `consumed_draft`). A server detected invalid structured correction returns `invalid_correction`; malformed Pydantic fields retain FastAPI's standard 422 response.
+`REQUIRE_EXTRACTION_DRAFT=true` rejects saves without a draft ID (`draft_required`, 400). This is the Compose default. Direct backend runs default to `false` for compatibility. Legacy saves without a draft ID bypass server-tracked extraction blockers and replay protection. `confirmed` is a client assertion and cannot verify worker identity or human review.
 
 Frontend handoff: retain `draft_id`, original `transcript`, and the structured `extracted_data` in screen state from extraction through correction and save. Send the same ID and transcript on save; corrected values replace structured fields. On expiry, re-extract and repeat review. On consumed response, do not submit again.

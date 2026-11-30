@@ -34,7 +34,7 @@ let mockVisits = [...(MOCK_BENEFICIARY_HISTORY['BEN-101']?.visits || [])];
  */
 export const DRAFT_ERROR_MESSAGES = {
   unknown_draft: 'Extraction draft session not found. Please re-extract the visit.',
-  draft_expired: 'Draft session expired (30 min limit). Please tap Re-extract to generate a fresh draft.',
+  draft_expired: 'The server extraction draft expired. Please re-extract and review a fresh draft.',
   draft_consumed: 'This visit draft has already been saved and cannot be submitted again.',
   transcript_mismatch: 'Original transcript mismatch detected. Please re-extract with current transcript.',
   unresolved_clarification: 'There are unresolved clarification items. Please review and correct the required fields.',
@@ -109,7 +109,7 @@ async function request(endpoint, options = {}) {
     }
     // Genuine network failure (backend down, CORS, offline)
     throw new ApiError(
-      `Service unavailable. Visit is not saved. Offline mode is not available. Please verify backend connection at ${BASE_URL}.`,
+      `Service unavailable. Please verify the backend connection at ${BASE_URL}.`,
       0,
       true
     );
@@ -122,70 +122,60 @@ async function request(endpoint, options = {}) {
  * 2. Flat shape: { extracted_data: { blood_pressure, maternal_weight, ... }, field_statuses: {...} }
  * 3. Nested shape: { fields: { key: { value, status } } }
  */
-function normalizeExtractResponse(res) {
+export function normalizeExtractResponse(res) {
   if (!res) return null;
 
   const isDemo = res.is_demo_mode !== undefined ? res.is_demo_mode : res.mode === 'demo';
 
-  // If already in nested fields format
-  if (res.fields) {
-    return {
-      ...res,
-      is_demo_mode: isDemo,
-    };
-  }
-
   const data = res.extracted_data || {};
   const statuses = res.field_status || res.field_statuses || {};
+  const unresolved = [...new Set([
+    ...(res.missing_fields || []), ...(res.unresolved_fields || []), ...(data.unresolved_fields || []),
+  ])];
+  const transcript = data.transcript || res.transcript;
+  const isExcerpt = (quote) =>
+    typeof quote === 'string' && quote.trim() && (!transcript || transcript.includes(quote));
 
   // Build unified fields view model
   const fields = {};
 
-  // Prompt 5.1: Additive helpers to parse optional evidence and conflicting phrases
-  const getEvidence = (key, canonicalKeys = []) => {
-    const keys = [key, ...canonicalKeys];
-    for (const k of keys) {
-      if (res.evidence?.[k]?.phrase) return res.evidence[k].phrase;
-      if (typeof res.evidence?.[k] === 'string') return res.evidence[k];
-      if (data.evidence?.[k]?.phrase) return data.evidence[k].phrase;
-      if (typeof data.evidence?.[k] === 'string') return data.evidence[k];
-    }
-    return null;
-  };
-
-  const getSource = (key, canonicalKeys = []) => {
-    const keys = [key, ...canonicalKeys];
-    for (const k of keys) {
-      if (res.evidence?.[k]?.source) return res.evidence[k].source;
-      if (data.evidence?.[k]?.source) return data.evidence[k].source;
-    }
-    return res.mode === 'ai' ? 'groq' : 'rule';
-  };
-
+  // Preserve any conflict excerpts that older backends supplied explicitly.
   const getConflicts = (key, canonicalKeys = []) => {
     const keys = [key, ...canonicalKeys];
     for (const k of keys) {
-      if (Array.isArray(res.evidence?.[k]?.conflicting_phrases)) return res.evidence[k].conflicting_phrases;
-      if (Array.isArray(res.conflicting_phrases?.[k])) return res.conflicting_phrases[k];
-      if (Array.isArray(res.conflicts?.[k])) return res.conflicts[k];
-      if (Array.isArray(data.conflicting_phrases?.[k])) return data.conflicting_phrases[k];
-      if (Array.isArray(data.conflicts?.[k])) return data.conflicts[k];
+      const phrases = res.evidence?.[k]?.conflicting_phrases || res.conflicting_phrases?.[k]
+        || res.conflicts?.[k] || data.conflicting_phrases?.[k] || data.conflicts?.[k];
+      if (Array.isArray(phrases)) return phrases.filter(isExcerpt);
     }
     return [];
   };
 
   const attachEvidence = (target, key, canonicalKeys = []) => {
-    const ev = getEvidence(key, canonicalKeys);
     const conf = getConflicts(key, canonicalKeys);
-    if (ev) {
-      target.evidence = ev;
-      target.source = getSource(key, canonicalKeys);
+    const entries = [];
+    for (const path of [key, ...canonicalKeys]) {
+      const legacy = res.evidence?.[path] ?? data.evidence?.[path];
+      const quote = res.field_evidence?.[path] ?? (typeof legacy === 'string' ? legacy : legacy?.phrase);
+      const source = res.field_sources?.[path] ?? legacy?.source;
+      if (isExcerpt(quote) && !entries.some((entry) => entry.quote === quote && entry.source === source)) {
+        entries.push({ quote, source });
+      }
+    }
+    if (entries.length && target.value != null && target.status === 'stated') {
+      target.evidence = entries[0].quote;
+      target.source = entries[0].source;
+      target.evidence_entries = entries;
     }
     if (conf && conf.length > 0) {
       target.conflicting_phrases = conf;
     }
     return target;
   };
+  const statusOf = (value, ...paths) => (
+    paths.some((path) => statuses[path] === 'uncertain' || unresolved.includes(path))
+      ? 'uncertain'
+      : value == null ? 'missing' : paths.map((path) => statuses[path]).find(Boolean) || 'stated'
+  );
 
   // 1. Beneficiary Name
   fields.beneficiary_name = attachEvidence({
@@ -216,26 +206,25 @@ function normalizeExtractResponse(res) {
 
   // 4. Blood Pressure (handle flat string or observations.systolic_bp / diastolic_bp)
   let bpVal = data.blood_pressure ?? null;
-  let bpStatus = statuses['blood_pressure'] || statuses['observations.systolic_bp'] || 'missing';
   if (!bpVal && data.observations?.systolic_bp && data.observations?.diastolic_bp) {
     bpVal = `${data.observations.systolic_bp}/${data.observations.diastolic_bp}`;
-    bpStatus = statuses['observations.systolic_bp'] || 'stated';
   }
+  const bpPaths = ['observations.blood_pressure', 'observations.systolic_bp', 'observations.diastolic_bp'];
+  const bpStatus = statusOf(bpVal, 'blood_pressure', ...bpPaths);
   fields.blood_pressure = attachEvidence({
-    value: bpVal,
-    status: bpVal ? bpStatus : 'missing',
-  }, 'blood_pressure', ['observations.systolic_bp', 'observations.diastolic_bp']);
+    value: bpStatus === 'uncertain' ? null : bpVal,
+    status: bpStatus,
+  }, 'blood_pressure', bpPaths);
 
   // 5. Maternal Weight (handle flat string or observations.weight_kg)
   let weightVal = data.maternal_weight ?? null;
-  let weightStatus = statuses['maternal_weight'] || statuses['observations.weight_kg'] || 'missing';
   if (weightVal === null && data.observations?.weight_kg !== undefined && data.observations?.weight_kg !== null) {
     weightVal = `${data.observations.weight_kg} kg`;
-    weightStatus = statuses['observations.weight_kg'] || 'stated';
   }
+  const weightStatus = statusOf(weightVal, 'maternal_weight', 'observations.weight_kg');
   fields.maternal_weight = attachEvidence({
-    value: weightVal,
-    status: weightVal ? weightStatus : 'missing',
+    value: weightStatus === 'uncertain' ? null : weightVal,
+    status: weightStatus,
   }, 'maternal_weight', ['observations.weight_kg']);
 
   // 6. Services & Supplies (handle flat string or services array)
@@ -248,7 +237,7 @@ function normalizeExtractResponse(res) {
   fields.services_given = attachEvidence({
     value: servicesVal,
     status: servicesVal ? servicesStatus : 'missing',
-  }, 'services_given', ['services']);
+  }, 'services_given', ['services', ...(Array.isArray(data.services) ? data.services : []).map((service) => `services.${service}`)]);
 
   // 7. Next Follow-up Date (handle flat string or followups array)
   let nextFollowupVal = data.next_follow_up_date ?? null;
@@ -265,7 +254,9 @@ function normalizeExtractResponse(res) {
   return {
     ...res,
     is_demo_mode: isDemo,
-    fields,
+    fields: { ...res.fields, ...Object.fromEntries(
+      Object.entries(fields).filter(([key]) => res.extracted_data || !res.fields?.[key]),
+    ) },
     extracted_data: data,
     field_status: statuses,
     field_statuses: statuses,
@@ -273,7 +264,7 @@ function normalizeExtractResponse(res) {
     clarification_questions: res.clarification_questions || [],
     needs_clarification: Boolean(res.needs_clarification),
     missing_fields: res.missing_fields || [],
-    unresolved_fields: data.unresolved_fields || [],
+    unresolved_fields: unresolved,
     warnings: res.warnings || [],
   };
 }
@@ -307,25 +298,11 @@ export async function extractVisit(transcript, language = 'hi-IN') {
       if (fields.services_given && fields.services_given.value) {
         fields.services_given = { ...fields.services_given, status: 'uncertain' };
       } else {
-        fields.blood_pressure = { value: fields.blood_pressure?.value || '120/80', status: 'uncertain' };
+        if (fields.blood_pressure?.value) {
+          fields.blood_pressure = { ...fields.blood_pressure, status: 'uncertain' };
+        }
       }
     }
-
-    // Prompt 5.1: Mock evidence and conflict support
-    if (fields.beneficiary_name?.value) {
-      fields.beneficiary_name.evidence = `${fields.beneficiary_name.value} ka visit kiya`;
-      fields.beneficiary_name.source = 'rule';
-    }
-    if (fields.blood_pressure?.value) {
-      fields.blood_pressure.evidence = `BP ${fields.blood_pressure.value} normal tha`;
-      fields.blood_pressure.source = 'rule';
-      fields.blood_pressure.conflicting_phrases = ['actually BP 124/82'];
-    }
-    if (fields.maternal_weight?.value) {
-      fields.maternal_weight.evidence = `wazan ${fields.maternal_weight.value}`;
-      fields.maternal_weight.source = 'rule';
-    }
-    // visit_date deliberately left without evidence to test additive behavior (one with none)
 
     return {
       ...parsed,

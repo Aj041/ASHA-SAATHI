@@ -471,32 +471,32 @@
   <div class="slide">
     <div class="slide-header">
       <div>
-        <span class="badge">Slide 4 • Architecture & Boundaries</span>
-        <h1 class="slide-title">Pragmatic, Accessible Technology Stack</h1>
+        <span class="badge">Slide 4 • Evaluation & Traceability</span>
+        <h1 class="slide-title">Rigorous Multilingual Evaluation & Honest Boundaries</h1>
       </div>
       <div class="slide-number">04 / 06</div>
     </div>
     <div class="slide-body">
       <div class="bullet-card">
-        <strong>Client Layer:</strong>
-        <span>Modern mobile-first React 18 + Tailwind CSS running smoothly on budget Android phones down to 375px viewports.</span>
+        <strong>40-Transcript Multilingual Benchmark:</strong>
+        <span>40 manually labeled synthetic test transcripts across 5 language variants (English, Hindi, Kannada, Hinglish, Kanglish) covering planned care, negation, and dialect edge cases.</span>
       </div>
       <div class="bullet-card">
-        <strong>Speech Engine:</strong>
-        <span>Standard browser Web Speech API (webkitSpeechRecognition) and SpeechSynthesis API—zero native app store download required.</span>
+        <strong>Benchmark-Tuned Extraction Accuracy:</strong>
+        <span>100% field accuracy on tuned synthetic cases with 0 / 264 service false positives (planned services like <em>"agali baar IFA denge"</em> strictly excluded from completed care).</span>
       </div>
       <div class="bullet-card">
-        <strong>Backend & Storage:</strong>
-        <span>FastAPI running asynchronous endpoints backed by persistent SQLite storage packaged in an isolated Docker container on port 3000.</span>
+        <strong>Verbatim Evidence & Source Tagging:</strong>
+        <span>Extracted fields display supporting transcript excerpts and engine labels (Deterministic Rules / Groq AI). Ambiguous readings trigger clarification blockers.</span>
       </div>
       <div class="bullet-card">
-        <strong>Honest Mixed-Language Boundary:</strong>
-        <span>Native browser speech recognition runs single-language models; code-mixed Hinglish/Kanglish relies on client-side term harmonization and quick preset inputs.</span>
+        <strong>Critical Honest Boundary:</strong>
+        <span>These metrics are benchmark-tuned on synthetic cases, not evaluated on unseen field data, and <em>not clinically validated</em>. Passing tests does not prove clinical safety.</span>
       </div>
     </div>
     <div class="slide-footer">
       <div class="speaker-note">
-        <strong>Speaker Note:</strong> "We built ASHA Saathi on open web standards with zero mobile app store friction, running locally in single-port Docker containers."
+        <strong>Speaker Note:</strong> "We tested 40 multilingual scenarios across five language variants, eliminating service false positives while remaining completely transparent that benchmark metrics are not clinical proof."
       </div>
       <div class="brand-tag">ASHA SAATHI</div>
     </div>
@@ -506,32 +506,32 @@
   <div class="slide">
     <div class="slide-header">
       <div>
-        <span class="badge">Slide 5 • Resilience & Costs</span>
-        <h1 class="slide-title">Designed for Network Outages and Zero Cloud Costs</h1>
+        <span class="badge">Slide 5 • Hardened Architecture & Resilience</span>
+        <h1 class="slide-title">Zero-Cost Keyless Default & Hardened Container Architecture</h1>
       </div>
       <div class="slide-number">05 / 06</div>
     </div>
     <div class="slide-body">
       <div class="bullet-card">
-        <strong>Zero-Cost Keyless Default:</strong>
-        <span>Fully functional deterministic extraction mode requires zero third-party API keys and incurs zero cloud LLM fees.</span>
+        <strong>Zero Cloud Costs:</strong>
+        <span>Local deterministic rule engine boots instantly with zero third-party API keys and zero recurring cloud inference expenses.</span>
       </div>
       <div class="bullet-card">
-        <strong>Optional Groq LLM Extraction:</strong>
-        <span>Fast, low-latency third-party inference (verify current free tier limits and rate ceilings before production submission).</span>
+        <strong>Hardened Container Security:</strong>
+        <span>Runs as non-root user in Docker on port 3000 with a read-only root filesystem, dropped Linux capabilities, 256 KiB request cap, and transcripts scrubbed from logs.</span>
       </div>
       <div class="bullet-card">
-        <strong>Server-Down Safety:</strong>
-        <span>In-flight visit drafts are preserved in the browser's session storage if connectivity drops; nothing is lost and zero corrupt data is saved.</span>
+        <strong>Transaction & Draft Resilience:</strong>
+        <span>Draft markers prevent duplicate records on concurrent submits; database transactions roll back cleanly on errors. The browser preserves session draft state locally, while temporary SQLite drafts with transcripts are cleaned up during later extraction.</span>
       </div>
       <div class="bullet-card">
-        <strong>Graceful Fallbacks:</strong>
-        <span>If voice dictation fails or ambient field noise interferes, workers seamlessly continue via direct keyboard typing or one-touch preset cards.</span>
+        <strong>Honest Post-Submission Scope:</strong>
+        <span>Authentication, PostgreSQL, true offline sync, and dedicated speech services are explicitly deferred post-hackathon.</span>
       </div>
     </div>
     <div class="slide-footer">
       <div class="speaker-note">
-        <strong>Speaker Note:</strong> "Unlike brittle cloud-only prototypes, ASHA Saathi preserves drafts through connection drops and operates completely free without mandatory API subscriptions."
+        <strong>Speaker Note:</strong> "Unlike brittle cloud-only prototypes, ASHA Saathi runs keyless in a hardened Docker container, preserves drafts through connection drops, and operates completely free."
       </div>
       <div class="brand-tag">ASHA SAATHI</div>
     </div>

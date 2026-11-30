@@ -22,18 +22,6 @@ export function hasClarificationBlockers(clarificationQuestions = [], unresolved
 }
 
 /**
- * Helper to clear an unresolved field blocker when the worker edits/reviews that field
- */
-export function clearFieldBlocker(unresolvedFields = [], fieldKey = '') {
-  if (!Array.isArray(unresolvedFields) || !fieldKey) return [];
-  const lowerKey = fieldKey.toLowerCase();
-  return unresolvedFields.filter((item) => {
-    const lowerItem = String(item).toLowerCase();
-    return !lowerItem.includes(lowerKey);
-  });
-}
-
-/**
  * ClarificationPanel Component
  * Renders active clarification blockers and extraction warnings.
  */

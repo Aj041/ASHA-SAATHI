@@ -101,7 +101,7 @@ REQUIREMENTS
 - Verify and list the states: not saved (draft), saving, saved (only after the server confirms), failed-to-save. Each has distinct text and a status badge. Nothing says "saved" before a successful response.
 - Disable the confirm button while a save is in flight and ignore repeated taps, so one tap cannot create two visits. Also guard the Enter key and the follow-up complete button.
 - If a save times out, tell the worker the outcome is unknown and offer to check history before retrying, so a retry does not duplicate silently.
-- Say where the draft is stored: "kept on this device only, in this browser session".
+- Explain that browser draft state is session-local and server extraction temporarily stores the draft and transcript in SQLite.
 - Report what you changed and what you could not verify.
 
 ACCEPTANCE TEST
@@ -121,7 +121,7 @@ TASK: Make speech, offline and AI wording match what the app really does.
 REQUIREMENTS
 - Label the audio level meter "Microphone activity" with a note that it does not recognise speech.
 - Speech: "Speech recognition depends on your browser, device and network. You can always type the transcript." hi-en and kn-en remain "typed or preset input".
-- Offline: if the backend is unreachable, say the visit is not saved and that offline mode is not available. Never imply a draft is saved on the server.
+- Offline: say offline saving is unavailable. If the save outcome is unknown, ask the worker to check history before retrying. Explain that pending server drafts have their own expiry and cleanup.
 - AI mode label: show whether extraction used rules (demo) or the Groq model, and, for Groq, "Transcript sent to an external AI service. Use fictional data only."
 - Search the UI and docs for any claim of offline support, multilingual speech support, verified accuracy, authentication, or readiness for real patients. Remove or soften it and list what you changed.
 - In docs/README_FRONTEND.md, add a table of browsers and devices I have actually tested: {{TESTED_BROWSERS_AND_DEVICES}}. Leave out anything untested.

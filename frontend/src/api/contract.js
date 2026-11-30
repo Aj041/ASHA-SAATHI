@@ -68,45 +68,30 @@ export const PROPOSED_EXTRACT_RESPONSE = {
     beneficiary_name: {
       value: 'Anita Rao',
       status: 'stated',
-      evidence: 'Anita Rao ka visit kiya',
-      source: 'rule',
     },
     visit_type: {
       value: 'ANC (Pregnant)',
       status: 'stated',
-      evidence: 'ANC 3rd visit',
-      source: 'rule',
     },
     visit_date: {
       value: '2026-11-28',
       status: 'stated',
-      // Prompt 5.1: One field with none (tests additive fallback when evidence is absent)
     },
     blood_pressure: {
       value: '118/78',
-      status: 'uncertain',
-      evidence: 'BP 118/78 normal tha',
-      // Prompt 5.1: One field with a conflict
-      conflicting_phrases: ['actually BP 124/82'],
-      source: 'rule',
+      status: 'stated',
     },
     maternal_weight: {
       value: '54.0 kg',
       status: 'stated',
-      evidence: 'wazan 54 kg tha',
-      source: 'rule',
     },
     services_given: {
       value: 'counselling, ifa_tablets',
       status: 'stated',
-      evidence: 'IFA tablets diya aur counselling ki',
-      source: 'rule',
     },
     next_follow_up_date: {
       value: '2026-12-05',
       status: 'stated',
-      evidence: 'agli bhent 5th December ko schedule kiya',
-      source: 'rule',
     },
   },
   warnings: [],

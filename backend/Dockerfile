@@ -25,10 +25,10 @@ WORKDIR /app/backend
 COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 10001 appuser \
-    && mkdir -p /data /app/backend/frontend \
-    && chown -R appuser:appuser /data /app/backend
-COPY --chown=appuser:appuser backend/ /app/backend/
-COPY --chown=appuser:appuser --from=frontend-build /app/frontend/dist/ /app/backend/frontend/
+    && mkdir -p /data \
+    && chown appuser:appuser /data
+COPY backend/app/ /app/backend/app/
+COPY --from=frontend-build /app/frontend/dist/ /app/backend/frontend/
 USER appuser
 EXPOSE 3000
-CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "3000"]
+CMD ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "3000", "--no-access-log"]

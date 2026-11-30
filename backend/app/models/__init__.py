@@ -141,6 +141,11 @@ class ExtractionResponse(BaseModel):
     needs_clarification: bool
     confirmation_text: str
     mode: Literal["ai", "demo"]
+    # Additive provenance. Keys use the existing canonical field paths and
+    # values are verbatim transcript excerpts only when they are available.
+    field_evidence: dict[str, str] = Field(default_factory=dict)
+    field_sources: dict[str, Literal["deterministic", "groq"]] = Field(default_factory=dict)
+    extraction_source: Literal["deterministic", "groq"] = "deterministic"
 
     @computed_field
     @property

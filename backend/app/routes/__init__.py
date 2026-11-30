@@ -29,9 +29,9 @@ def save_visit(request: ConfirmedVisitRequest):
     except api_service.DraftError as exc:
         raise HTTPException(status_code=exc.status_code, detail={"code": exc.code, "message": exc.message}) from exc
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+        raise HTTPException(status_code=400, detail="Invalid visit data") from exc
     except LookupError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail="Beneficiary not found") from exc
 
 
 @router.get("/beneficiaries/{beneficiary_id}/history", response_model=BeneficiaryHistory)

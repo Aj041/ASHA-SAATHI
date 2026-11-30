@@ -1,133 +1,134 @@
-# ASHA Saathi: 3-Minute Video Demonstration Script
+# ASHA Saathi: 3-Minute Video Demonstration Script & Recording Plan
 
-> **Fictional Data Notice:** All names, household measurements, dates, and locations demonstrated in this video are entirely fictional synthetic samples created solely for technical demonstration purposes.
+> **Fictional Data Notice:** All names, household measurements, dates, and village locations demonstrated in this video are entirely fictional synthetic samples created solely for technical demonstration and evaluation purposes.
 >
-> **Honest Capability Disclosure:** Browser speech recognition natively runs single-language models (e.g. Hindi `hi-IN` or English `en-IN`). Mixed-language code-switching (Hinglish/Kanglish) is supported through client-side harmonization and quick presets. Full voice recognition requires compatible browser engines (Chrome / Edge / Safari).
+> **Honest Capability & Benchmark Disclosure:**  
+> - **Speech Engine:** Browser speech recognition natively runs single-language models (e.g. Hindi `hi-IN` or English `en-IN`). Mixed-language code-switching (Hinglish/Kanglish) is supported through client-side harmonization and quick presets. Full voice recognition requires compatible browser engines (Chrome / Edge / Safari).
+> - **Evaluation Metrics:** The 100% extraction accuracy achieved in Phase 5 was measured on a synthetic benchmark of 40 manually labeled test transcripts across 5 language variants. These are benchmark-tuned results on synthetic cases, **not** unseen-data accuracy and **not** clinically validated performance.
+> - **Privacy & Cloud Scope:** Deterministic extraction runs 100% locally with zero cloud dependencies and zero API keys. Optional Groq AI sends transcripts to an external API. Authentication, PostgreSQL, true offline sync, and dedicated speech services are deferred post-submission.
 
 ---
 
-## Timed Video Roadmap (Total Duration: 3:00)
+## Timed Video Roadmap (Total Duration: 2:50 – 2:58 / Strict Max 3:00)
 
 ```
 0:00 ─── 0:25 : Problem & The ASHA Reality
-0:25 ─── 0:45 : Dashboard & Language Selection
-0:45 ─── 1:20 : Record Household Visit (Voice & Preset)
-1:20 ─── 1:50 : AI/Deterministic Extraction & Verification Notice
-1:50 ─── 2:10 : Deliberate Measurement Correction & Confirmation
-2:10 ─── 2:35 : Persistent History & Daily Spoken Briefing
-2:35 ─── 3:00 : Architecture, Resilience & Next Steps
+0:25 ─── 0:50 : Dashboard & Multilingual Input Modes
+0:50 ─── 1:25 : Voice / Preset Dictation with Microphone Activity Meter
+1:25 ─── 1:55 : Verbatim Evidence, Safety Safeguards & Source Badges
+1:55 ─── 2:20 : Tap-to-Edit Correction & Regenerated Spoken Read-Back
+2:20 ─── 2:40 : Double-Submit Protected Save & Persistent History
+2:40 ─── 3:00 : Spoken Morning Briefing, Benchmark Results & Production Boundaries
 ```
 
 ---
 
 ### Slot 1 (0:00 – 0:25): Problem Statement & Introduction
-- **Visual On Screen:** Camera on presenter or title screen of ASHA Saathi on mobile viewport (375px width).
+- **Visual On Screen:** Mobile viewport (375px width via Chrome DevTools Device Mode) showing the ASHA Saathi home screen at `http://localhost:3000`.
 - **Spoken Narration:**
   > "Across India, over one million Accredited Social Health Activists—ASHA workers—deliver frontline maternal and child healthcare. But at the end of an exhausting 8-hour field day, they spend up to three hours transcribing handwritten paper registers into digital portals.
   > 
-  > This is **ASHA Saathi**: an honest, voice-first mobile companion that lets community workers document visits in natural code-mixed Hindi and Kannada, verify every number before saving, and hear their daily follow-ups read aloud."
-- **Action:** Open application at `http://localhost:3000`.
-- **Fallback Line:** If screen recording starts on desktop, demonstrate the mobile-first viewport simulation at 375px.
+  > This is **ASHA Saathi**: an honest, voice-first mobile companion that lets community workers document household visits in natural code-mixed speech, verify every vital with supporting transcript evidence, and hear their daily follow-ups read aloud."
+- **Action:** Point cursor to mobile header with the persistent disclaimer banner: `DEMO MODE: Use fictional data only. (Keyless)`.
+- **Fallback Line:** If starting in full-desktop mode, toggle Chrome DevTools responsive mode to 375px $\times$ 812px.
 
 ---
 
-### Slot 2 (0:25 – 0:45): Dashboard & Multilingual Selection
-- **Visual On Screen:** Mobile dashboard showing today's follow-up tasks, recent beneficiaries, and language switcher.
+### Slot 2 (0:25 – 0:50): Dashboard & Multilingual Selection
+- **Visual On Screen:** Mobile dashboard displaying language switcher, today's pending follow-up summary, and primary action buttons.
 - **Action:**
-  1. Point to the top language switcher (currently set to **Hinglish**).
-  2. Tap the switcher to reveal supported languages: **Hinglish (Mixed)**, **Kanglish (Mixed)**, **English (India)**, **हिन्दी (Hindi)**, and **ಕನ್ನಡ (Kannada)**.
-  3. Highlight the honest caption: *"Speech support depends on your device and browser. Hinglish and Kanglish are available as typed or preset input."*
+  1. Tap the language selector dropdown (set to **Hinglish (Mixed)**).
+  2. Show supported languages: **Hinglish**, **Kanglish**, **English (India)**, **हिन्दी (Hindi)**, and **ಕನ್ನಡ (Kannada)**.
+  3. Point to the caption: *"Speech support depends on your device and browser. Hinglish and Kanglish are available as typed or preset input."*
 - **Spoken Narration:**
-  > "ASHA Saathi opens on the worker's home screen. Notice the language switcher: ASHA workers rarely speak pure book Hindi or pure English—they code-switch naturally. We disclose plainly that while browsers transcribe single languages, our harmonizer bridges mixed healthcare speech into clinical records."
-- **Action:** Tap the large green primary CTA button: **"🎙️ Record Visit"**.
-- **Fallback Line:** If language modal is dismissed accidentally, tap the language dropdown in the top header.
+  > "ASHA workers code-switch constantly between regional languages and clinical acronyms like BP, ANC, and IFA. We plainly disclose that while native browser speech APIs listen in a single language, our clinical harmonizer bridges mixed healthcare speech into structured medical records."
+- **Action:** Tap the large green primary button: **"🎙️ Record Household Visit"**.
 
 ---
 
-### Slot 3 (0:45 – 1:20): Recording a Visit (Real Voice / Quick Preset)
-- **Visual On Screen:** `/record` route showing the large pulsing microphone button, live sound level meter, and privacy disclosure.
+### Slot 3 (0:50 – 1:25): Voice / Preset Dictation & Microphone Activity Meter
+- **Visual On Screen:** `/record` screen featuring the microphone button, live microphone activity meter, and quick preset scenarios.
 - **Action:**
-  1. Point to the privacy note: *"Voice may be processed by your browser's speech service. Use fictional data only in the demo."*
-  2. Tap the large Microphone button to demonstrate active listening state (`⏹️ Listening`, red ripple, and live audio bar).
-  3. Either speak into the microphone or tap the **"Sunita Devi: ANC"** quick preset button.
-- **Exact Transcript Spoken / Applied:**
-  > `"Sunita Devi ka ANC 3rd checkup kiya. BP 120/80 normal tha. Maternal weight 54 kilo. IFA tablets diya aur next follow-up 5th December ko schedule kiya."`
+  1. Tap **"Start Voice Dictation"** (or point to the pulsing mic button).
+  2. Speak or demonstrate the live meter reacting:
+     > *"Visited Sunita Devi today for ANC checkup. BP was 120 over 80. Weight 54 kg. Agali baar IFA tablets denge. Next follow-up December 5th."*
+  3. Highlight the label beneath the meter: *"Microphone Activity: Microphone activity only. It does not recognise speech."*
+  4. (If using preset): Tap the quick preset card: **"Sunita Devi (ANC - BP, Weight, Planned IFA)"**.
+  5. Tap **"Proceed to Extraction"**.
 - **Spoken Narration:**
-  > "Workers can speak naturally using device dictation. The original spoken words appear verbatim in real time. We strictly preserve the raw transcript so nothing is fabricated or altered behind the scenes."
-- **Action:** Tap **"⚡ Harmonize Terms"** to show how Devanagari acronyms (`बीपी`, `एएनसी`) standardize for UI display while raw speech remains intact. Then tap **"Proceed to Review & Confirm →"**.
-- **Fallback Line:** If ambient noise or browser blocks the microphone, tap the one-touch preset button: `"Sunita Devi: ANC"` to immediately load the transcript without delay.
+  > "Notice the meter: it tracks microphone activity, not speech recognition—we believe in complete technical honesty. In our transcript, the worker says 'Agali baar IFA tablets denge'—IFA tablets are planned for next time, NOT given today. Let's see how the safety extractor handles that."
+- **Fallback Line:** If microphone permissions are blocked, tap the preset card directly—it generates the exact transcript without pausing.
 
 ---
 
-### Slot 4 (1:20 – 1:50): Extraction & Structured Draft Display
-- **Visual On Screen:** `/confirm` screen displaying extracted structured fields, beneficiary search match, and extraction mode indicator.
+### Slot 4 (1:25 – 1:55): Verbatim Evidence, Safety Safeguards & Source Badges
+- **Visual On Screen:** `/confirm` screen displaying structured extraction cards with verbatim evidence quotes and extraction source tags.
 - **Action:**
-  1. Point out the extraction mode badge:
-     - If running with Groq: `🤖 Groq AI Assisted (Third-Party LLM • Fictional Data Only)`
-     - If running without API keys: `⚙️ Keyless Deterministic Mode (Fictional Data Only)`
-  2. Point out the mandatory verification notice: *"Worker Confirmation Required: AI extraction is an initial draft. Always verify values before saving."*
-  3. Review the Beneficiary Match section:
-     - Shows matching record for **Sunita Devi (#BEN-101)** in Rampur Village.
-     - Demonstrate that the system **never merges automatically**: the worker must explicitly verify identity.
-  4. Tap the beneficiary confirmation checkbox: *"Worker Confirmation: I confirm that this visit record belongs to Sunita Devi (#BEN-101)"*.
+  1. Point to **Blood Pressure (120/80)**:
+     - Show the verbatim evidence snippet: `Evidence: “BP was 120 over 80”`.
+     - Point to the source badge: `⚙️ Deterministic Rules` (or `🤖 Groq AI`).
+     - Tap the **"ℹ️"** info button to expand the full quote.
+  2. Point to **Services Given**:
+     - Highlight that **Services Given is EMPTY**: planned services (*"agali baar denge"*) and negated services (*"nahi li"*) are strictly excluded from completed care.
+  3. Explain the conflict guard:
+     - Mention that if contradictory readings were spoken (*"BP 120/80 ... actually 130/85"*), an amber clarification blocker halts confirmation until explicitly verified.
 - **Spoken Narration:**
-  > "Within half a second, the draft extracts: beneficiary name, ANC visit category, Blood Pressure 120/80, 54 kg weight, IFA tablets, and the follow-up date. Notice the badge: our prototype discloses whether it's using Groq AI or deterministic keyless fallback. Missing fields show as 'Not stated', never a zero or hallucinated guess."
-- **Fallback Line:** If backend takes more than 2 seconds, point to the preserved session draft and retry button.
+  > "Every extracted field includes verbatim transcript evidence and an extraction source label. Crucially, IFA tablets were NOT marked as given—our safety rules exclude planned and negated care. Missing fields show as 'Not stated', never zero or an invented guess."
+- **Fallback Line:** If network delay occurs, point to the preserved session draft badge.
 
 ---
 
-### Slot 5 (1:50 – 2:10): Deliberate Correction & Confirmation
-- **Visual On Screen:** Field list on `/confirm` with inline tap-to-edit.
+### Slot 5 (1:55 – 2:20): Deliberate Correction & Regenerated Spoken Read-Back
+- **Visual On Screen:** Field list with tap-to-edit inline inputs and spoken read-back summary.
 - **Action:**
-  1. Perform one deliberate measurement correction: Tap the **Maternal Weight (54 kg)** row.
-  2. In the inline input, change `54 kg` to `56 kg`. Tap **"Update Field"**.
-  3. Point to the visual feedback:
-     - Maternal Weight row turns blue with the badge: `✏️ Corrected by worker`.
-     - Original value `54 kg` is displayed below for clinical auditability.
-  4. Point to the Spoken Read-Back card: show that the text dynamically updated to:
-     > *"Visited Sunita Devi. ANC visit. Blood pressure 120/80. Maternal weight 56 kg. Services given: IFA tablets. Next follow-up scheduled for 2026-12-05."*
-  5. Tap **"🔊 Read Aloud"** to let browser TTS speak the read-back summary.
-  6. Tap **"Confirm and Save Health Record"**.
+  1. Tap the **Maternal Weight (54 kg)** row.
+  2. Change `54 kg` to `56 kg` and tap **"Update Field"**.
+  3. Point to the blue badge: `✏️ Corrected by worker` with previous value `54 kg` preserved in the audit trail.
+  4. Point to the dynamic Spoken Read-Back card:
+     - Summary automatically regenerated to: *"...Maternal weight 56 kg..."*.
+  5. Tap **"🔊 Read Aloud"** to play browser speech synthesis.
 - **Spoken Narration:**
-  > "Community health safety requires human oversight. The ASHA worker notices the scale read 56 kg, not 54. She taps the field, updates it, and the system tags it as 'Corrected by worker'. The spoken read-back immediately regenerates with the verified number. Satisfied, she confirms and saves."
-- **Fallback Line:** If audio output is muted, point to the dynamic read-back text box on screen.
+  > "Frontline safety requires human oversight. The ASHA worker notices the clinic scale actually read 56 kg. She taps to edit, the audit trail tags it as 'Corrected by worker', and the spoken read-back immediately regenerates with the verified number."
+- **Fallback Line:** If system audio is muted, highlight the updated text box on screen.
 
 ---
 
-### Slot 6 (2:10 – 2:35): Persistent History & Daily Spoken Briefing
-- **Visual On Screen:** Success screen, then navigate to **Beneficiary Profile & History** (`/beneficiary/BEN-101`) and **Dashboard** (`/`).
+### Slot 6 (2:20 – 2:40): Double-Submit Protected Save & Persistent History
+- **Visual On Screen:** Beneficiary matching card, confirmation checkbox, and save state transitions.
 - **Action:**
-  1. Show the Beneficiary Profile: the newly confirmed visit is committed in date order (newest first) with `56 kg` and `BP 120/80`.
-  2. Point to the newly scheduled follow-up: `Due 2026-12-05 (ANC follow-up)`.
-  3. Navigate back to Home Dashboard (`/`).
-  4. Tap **"🔊 Read Today's Follow-ups Aloud"**.
-  5. The backend `GET /api/briefing` returns the authoritative daily briefing, spoken via TTS with a visible stop button.
+  1. Select existing beneficiary: **Sunita Devi (#BEN-101, Rampur Village)**.
+  2. Check the confirmation box: *"Worker Confirmation: I confirm this visit record belongs to Sunita Devi"*.
+  3. Tap **"Confirm & Save Health Record"**.
+  4. Rapidly show the button locking: `⏳ Saving...` with double-submit protection.
+  5. Screen transitions to `✅ Confirmed & Saved`.
+  6. Tap **"View Beneficiary History"** (`/beneficiary/BEN-101`).
 - **Spoken Narration:**
-  > "The visit is committed to persistent SQLite storage. In Sunita Devi's timeline, the new record appears instantly. On the dashboard, today's pending follow-ups are ready, and with one tap on 'Read aloud', ASHA Saathi briefs the worker on her morning rounds in her selected language."
-- **Fallback Line:** If TTS voice is unavailable on the machine, the full briefing text is visible in the Daily Briefing card on screen.
+  > "The worker links the record to Sunita Devi—we never merge records automatically. Our double-submit guard locks the button against accidental double-taps. The record commits atomically to persistent SQLite storage, and the scheduled follow-up appears on Sunita's timeline."
 
 ---
 
-### Slot 7 (2:35 – 3:00): Architecture, Resilience & Honest Scope
-- **Visual On Screen:** Clean mobile interface returning to Dashboard, showing Docker single-port deployment.
+### Slot 7 (2:40 – 3:00): Spoken Morning Briefing, Benchmark Results & Boundaries
+- **Visual On Screen:** Return to Dashboard (`/`), showing updated follow-ups and tapping **"🔊 Read Today's Follow-ups Aloud"**.
+- **Action:**
+  1. Tap **"🔊 Read Today's Follow-ups Aloud"** to demonstrate the server-generated daily morning briefing.
+  2. Display the evaluation summary slide or benchmark reference in the footer.
 - **Spoken Narration:**
-  > "ASHA Saathi runs anywhere: packaged in a single Docker container on port 3000, requiring zero API keys to boot, with strict draft safeguards that prevent corrupt saves even if the server drops mid-visit.
+  > "Each morning, the worker taps one button to hear her scheduled visits read aloud. 
   > 
-  > We make no clinical diagnostic claims. We do not replace medical judgment. We simply give community health workers their evenings back.
+  > In technical evaluation across 40 multilingual synthetic transcripts, our safety rules achieved 100% extraction accuracy on benchmark-tuned cases with zero false-positive service extractions. ASHA Saathi packages into a hardened, non-root Docker container on port 3000 requiring zero cloud API keys to boot.
   > 
-  > Thank you."
-- **Action:** Fade to closing slide with GitHub repository link and team credits.
+  > We make no clinical diagnostic claims. We give community health workers their evenings back. Thank you."
 
 ---
 
-## Technical Rehearsal Checklist
+## Technical Rehearsal & Recording Checklist
 
-| Section | Target Time | Rehearsal Check | Notes |
+| Checkpoint | Target Timestamp | Rehearsal Pass | What to Check |
 | :--- | :---: | :---: | :--- |
-| Slot 1: Introduction | 0:00 - 0:25 | [ ] | Keep pace calm; establish problem clearly |
-| Slot 2: Dashboard & Language | 0:25 - 0:45 | [ ] | Show honest language limitation notice |
-| Slot 3: Voice / Preset | 0:45 - 1:20 | [ ] | Demonstrate mic pulse; click preset cleanly |
-| Slot 4: Extraction & Match | 1:20 - 1:50 | [ ] | Highlight worker verification requirement |
-| Slot 5: Tap-to-Edit Correction | 1:50 - 2:10 | [ ] | Change 54 kg to 56 kg; verify badge |
-| Slot 6: History & Briefing | 2:10 - 2:35 | [ ] | Show timeline; trigger spoken briefing |
-| Slot 7: Conclusion | 2:35 - 3:00 | [ ] | End before 3:00 minute hard limit |
+| **Viewport & Banner** | 0:00 – 0:25 | [ ] | 375px mobile framing; `DEMO MODE: Use fictional data only` visible. |
+| **Language Disclaimers** | 0:25 – 0:50 | [ ] | Dropdown shows Hinglish/Kanglish with speech limit caption. |
+| **Mic Meter Disclaimer** | 0:50 – 1:25 | [ ] | Audio meter clearly shows "Microphone activity only. It does not recognise speech." |
+| **Verbatim Evidence & Exclusion**| 1:25 – 1:55 | [ ] | Verbatim quote shown; planned IFA excluded from services; source badge visible. |
+| **Tap-to-Edit & Read-Back** | 1:55 – 2:20 | [ ] | Weight updated `54` $\rightarrow$ `56 kg`; `✏️ Corrected` badge shown; TTS speaks. |
+| **Double-Submit & History** | 2:20 – 2:40 | [ ] | Button shows `⏳ Saving...`; single visit saved in timeline. |
+| **Spoken Briefing & Scope** | 2:40 – 3:00 | [ ] | Daily briefing audio plays; benchmark distinction stated; finishes $\le$ 3:00. |

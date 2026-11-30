@@ -5,7 +5,8 @@ import { PROPOSED_EXTRACT_RESPONSE } from '../api/contract';
 import { useLanguage } from '../hooks/useLanguage';
 import { useSpeechSynthesis } from '../hooks/useSpeechSynthesis';
 import { READ_BACK_FIELDS, generateReadBackText } from '../config/readBack';
-import ClarificationPanel, { clearFieldBlocker } from '../features/clarification';
+import ClarificationPanel from '../features/clarification';
+import { parseBloodPressure, parseWeight, remainingClarifications } from '../features/clarification/blockers';
 import { searchBeneficiariesWithFallback } from '../config/nameMatching';
 import ErrorMessage from '../components/ErrorMessage';
 import { getDraft, saveDraft, clearDraft } from '../utils/draftStorage';
@@ -60,13 +61,17 @@ export default function ConfirmScreen() {
   const [extractionMode, setExtractionMode] = useState('demo');
   const [needsClarification, setNeedsClarification] = useState(false);
   const [clarificationQuestions, setClarificationQuestions] = useState([]);
-  const [unresolvedFields, setUnresolvedFields] = useState([]);
+  const [clarificationBlockers, setClarificationBlockers] = useState([]);
   const [warnings, setWarnings] = useState([]);
 
   // Draft Data Architecture (Prompt 2.3): { extracted, edited_values, reviewed_fields }
   const [extractedData, setExtractedData] = useState({});   // Immutable raw backend response
   const [editedValues, setEditedValues] = useState({});       // { [fieldKey]: workerCorrectedValue }
   const [reviewedFields, setReviewedFields] = useState({});   // { [fieldKey]: true }
+  const unresolvedFields = useMemo(
+    () => remainingClarifications(clarificationBlockers, editedValues),
+    [clarificationBlockers, editedValues],
+  );
 
   // Screen UI State (Prompt 2.5 & Prompt 5.2: draft, saving, confirmed, failed-to-save)
   const [dataState, setDataState] = useState('draft'); // 'draft' | 'saving' | 'confirmed' | 'failed-to-save'
@@ -87,10 +92,12 @@ export default function ConfirmScreen() {
         setDraftId(response.draft_id || null);
         const demoStatus = response.is_demo_mode !== undefined ? response.is_demo_mode : response.mode === 'demo';
         setIsDemoMode(demoStatus);
-        setExtractionMode(response.mode || (demoStatus ? 'demo' : 'ai'));
+        setExtractionMode(response.extraction_source === 'groq' ? 'ai'
+          : response.extraction_source === 'deterministic' ? 'demo'
+          : response.mode || (demoStatus ? 'demo' : 'ai'));
         setNeedsClarification(Boolean(response.needs_clarification));
         setClarificationQuestions(response.clarification_questions || []);
-        setUnresolvedFields(response.unresolved_fields || []);
+        setClarificationBlockers(response.unresolved_fields || []);
         setWarnings(response.warnings || []);
 
         if (response.fields) {
@@ -144,7 +151,7 @@ export default function ConfirmScreen() {
     setEditedValues({});
     setReviewedFields({});
     setClarificationQuestions([]);
-    setUnresolvedFields([]);
+    setClarificationBlockers([]);
     setIsBeneficiaryConfirmed(false);
     setSelectedBeneficiaryId(null);
     setIsExplicitNewBeneficiary(false);
@@ -172,6 +179,7 @@ export default function ConfirmScreen() {
         const val = editedValues[key];
         const isValEmpty = val === null || val === undefined || val === '';
         result[key] = {
+          ...original,
           value: isValEmpty ? null : val,
           status: isValEmpty ? 'missing' : 'corrected',
           isCorrected: true,
@@ -229,8 +237,8 @@ export default function ConfirmScreen() {
     setEditInputValue(currentValue || '');
   };
 
-  const handleSaveEdit = (key) => {
-    const trimmed = editInputValue.trim();
+  const handleSaveEdit = (key, value = editInputValue) => {
+    const trimmed = value.trim();
     // Record in editedValues without mutating extractedData
     setEditedValues((prev) => ({
       ...prev,
@@ -240,8 +248,6 @@ export default function ConfirmScreen() {
     // Mark field as reviewed (clears uncertain blocker)
     setReviewedFields((prev) => ({ ...prev, [key]: true }));
 
-    // Clear resolved blocker from unresolvedFields via isolated feature helper
-    setUnresolvedFields((prev) => clearFieldBlocker(prev, key));
     setEditingFieldKey(null);
   };
 
@@ -367,7 +373,7 @@ export default function ConfirmScreen() {
 
   const handleDeleteDraft = () => {
     const confirmed = window.confirm(
-      'Are you sure you want to permanently delete this visit draft? All extracted and edited values will be discarded.'
+      t('clear_browser_draft_confirm')
     );
     if (confirmed) {
       cancelSpeech();
@@ -437,26 +443,8 @@ export default function ConfirmScreen() {
     });
 
     // Parse blood pressure into systolic & diastolic
-    let systolicBp = null;
-    let diastolicBp = null;
-    const bpString = confirmedFields.blood_pressure;
-    if (bpString && typeof bpString === 'string') {
-      const match = bpString.match(/(\d{2,3})\s*[\/byoverबटा]+\s*(\d{2,3})/i);
-      if (match) {
-        systolicBp = parseInt(match[1], 10);
-        diastolicBp = parseInt(match[2], 10);
-      }
-    }
-
-    // Parse weight into number
-    let weightKg = null;
-    const weightString = confirmedFields.maternal_weight;
-    if (weightString) {
-      const match = String(weightString).match(/(\d+(?:\.\d+)?)/);
-      if (match) {
-        weightKg = parseFloat(match[1]);
-      }
-    }
+    const bp = parseBloodPressure(confirmedFields.blood_pressure);
+    const weightKg = parseWeight(confirmedFields.maternal_weight);
 
     const servicesList = confirmedFields.services_given
       ? String(confirmedFields.services_given).split(',').map((s) => s.trim()).filter(Boolean)
@@ -491,8 +479,8 @@ export default function ConfirmScreen() {
         language: languageCode || 'en-IN',
         transcript: originalTranscript,
         observations: {
-          systolic_bp: systolicBp,
-          diastolic_bp: diastolicBp,
+          systolic_bp: bp?.systolic ?? null,
+          diastolic_bp: bp?.diastolic ?? null,
           weight_kg: weightKg,
           temperature_celsius: null,
           pregnancy_month: null,
@@ -524,9 +512,11 @@ export default function ConfirmScreen() {
         );
       setIsTimeoutError(isTimeout);
       setSaveError(
-        isTimeout
-          ? 'Save timed out. The server outcome is unknown. Please check Beneficiary History before retrying to prevent duplicate records.'
-          : (err.message || 'Failed to save visit record. Please retry.')
+        err.isNetworkError
+          ? `${t('server_unreachable')} ${t('save_outcome_unknown')}`
+          : isTimeout
+            ? t('save_outcome_unknown')
+            : (err.message || t('save_unconfirmed'))
       );
       // Keep draft preserved in session storage on failure so it survives reload/retry (Prompt 3.3 & 5.2)
       saveDraft({
@@ -586,13 +576,16 @@ export default function ConfirmScreen() {
                 : dataState === 'saving'
                 ? '⏳ Saving...'
                 : dataState === 'failed-to-save'
-                ? '❌ Failed to Save (Draft Preserved)'
+                ? `⚠️ ${t('save_unconfirmed')}`
                 : '📝 Draft (Reviewing)'}
             </span>
-            <p className="text-[11px] text-slate-500">
-              {t('confirm_subtitle')} (kept on this device only, in this browser session)
-            </p>
+            {dataState === 'draft' && <p className="text-[11px] text-slate-500">{t('confirm_subtitle')}</p>}
           </div>
+          {dataState === 'draft' && (
+            <p className="text-[11px] text-slate-600 mt-2">
+              {t('draft_browser_storage')} {t('draft_server_storage')}
+            </p>
+          )}
         </div>
         <span className="text-xs bg-slate-100 text-slate-600 px-2.5 py-1 rounded-full font-medium">
           /confirm
@@ -1152,8 +1145,8 @@ export default function ConfirmScreen() {
           {dataState === 'failed-to-save' && (
             <div className="space-y-2 animate-fadeIn">
               <ErrorMessage
-                title="Visit Not Saved (State: failed-to-save)"
-                message={saveError || 'Connection to health record backend failed. This visit is not saved and offline mode is not available.'}
+                title={t('save_unconfirmed')}
+                message={saveError || t('save_outcome_unknown')}
                 onRetry={handleConfirmAndSave}
                 retryLabel="🔄 Retry Save"
                 isServerDown={
@@ -1165,10 +1158,10 @@ export default function ConfirmScreen() {
               />
               <div className="p-3 bg-amber-50 border border-amber-300 rounded-xl text-xs text-amber-950 space-y-1">
                 <p className="font-bold flex items-center gap-1.5">
-                  <span>💾</span> Draft Kept On This Device Only
+                  <span>💾</span> {t('browser_draft_label')}
                 </p>
                 <p className="text-[11px] text-amber-900 leading-relaxed">
-                  Your visit draft is kept on this device only, in this browser session. It is not saved on the server. The visit is not saved and offline mode is not available.
+                  {t('draft_browser_storage')} {t('draft_server_storage')}
                 </p>
               </div>
 
@@ -1279,11 +1272,11 @@ export default function ConfirmScreen() {
                 type="button"
                 onClick={handleDeleteDraft}
                 disabled={dataState === 'saving'}
-                aria-label="Delete stored visit draft"
+                aria-label={t('clear_browser_draft')}
                 className="flex-1 flex items-center justify-center bg-white hover:bg-red-50 text-red-700 border border-red-300 font-medium py-2.5 px-3 rounded-xl text-xs transition-colors disabled:opacity-40 min-h-[44px] focus:outline-none focus:ring-2 focus:ring-red-400"
-                title="Permanently discard and delete this draft"
+                title={t('clear_browser_draft')}
               >
-                🗑️ Delete Draft
+                🗑️ {t('clear_browser_draft')}
               </button>
             </div>
           </div>
@@ -1303,7 +1296,13 @@ export default function ConfirmScreen() {
  * - Conflicting phrases alert: blocks confirm step until worker reviews or acknowledges.
  * - Zero confidence numbers or scores.
  */
-function FieldRow({
+function evidenceSourceLabel(source) {
+  if (source === 'groq' || source === 'ai') return 'Groq AI';
+  if (source === 'deterministic' || source === 'rule') return 'Deterministic rules';
+  return null;
+}
+
+export function FieldRow({
   fieldKey,
   label,
   fieldData,
@@ -1326,7 +1325,7 @@ function FieldRow({
   const isUncertain = status === 'uncertain';
   const originalValue = fieldData?.originalValue;
   const evidence = fieldData?.evidence;
-  const source = fieldData?.source || 'rule';
+  const evidenceEntries = fieldData?.evidence_entries || (evidence ? [{ quote: evidence, source: fieldData?.source }] : []);
   const conflictingPhrases = Array.isArray(fieldData?.conflicting_phrases) ? fieldData.conflicting_phrases : [];
   const hasConflicts = conflictingPhrases.length > 0;
 
@@ -1456,12 +1455,12 @@ function FieldRow({
       </div>
 
       {/* Additive Evidence Snippet (Prompt 5.1: quoted phrase & rule/groq source) */}
-      {evidence && (
-        <div className="pt-1.5 border-t border-slate-200/60 flex flex-wrap items-center justify-between gap-1 text-[11px]">
+      {evidenceEntries.map(({ quote, source }, index) => (
+        <div key={JSON.stringify([quote, source])} className="pt-1.5 border-t border-slate-200/60 flex flex-wrap items-center justify-between gap-1 text-[11px]">
           <div className="flex items-center gap-1.5 min-w-0">
             <span className="text-[10px] text-slate-500 font-medium">Evidence:</span>
             <span className="italic text-slate-700 bg-white/90 border border-slate-200 rounded px-1.5 py-0.5 text-[10px] truncate max-w-[220px]">
-              &ldquo;{evidence}&rdquo;
+              &ldquo;{quote}&rdquo;
             </span>
             {isCorrected && (
               <span className="text-[9px] text-slate-400 italic">
@@ -1471,10 +1470,12 @@ function FieldRow({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
-            <span className="text-[9px] bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
-              {source === 'groq' || source === 'ai' ? '🤖 Groq AI' : '⚙️ Rule'}
-            </span>
-            <button
+            {evidenceSourceLabel(source) && (
+              <span className="text-[9px] bg-slate-200 text-slate-700 px-1.5 py-0.5 rounded font-bold uppercase tracking-wider">
+                {evidenceSourceLabel(source)}
+              </span>
+            )}
+            {index === 0 && <button
               type="button"
               onClick={() => setShowEvidenceDetails((prev) => !prev)}
               aria-label={`Toggle evidence info for ${label}`}
@@ -1482,10 +1483,10 @@ function FieldRow({
               title="Toggle full evidence quote"
             >
               ℹ️
-            </button>
+            </button>}
           </div>
         </div>
-      )}
+      ))}
 
       {/* Expanded Evidence Details Card */}
       {showEvidenceDetails && evidence && (
@@ -1493,12 +1494,11 @@ function FieldRow({
           <p className="font-semibold text-slate-900">
             Supporting Transcript Snippet:
           </p>
-          <p className="italic text-slate-800 bg-slate-50 p-2 rounded border border-slate-200 leading-relaxed">
-            &ldquo;{evidence}&rdquo;
-          </p>
-          <p className="text-[10px] text-slate-500 pt-0.5">
-            Extraction Engine: <strong>{source === 'groq' || source === 'ai' ? 'Groq Third-Party LLM' : 'Deterministic Rule Engine'}</strong> • Status: <strong>{status}</strong>
-          </p>
+          {evidenceEntries.map(({ quote, source }) => (
+            <p key={JSON.stringify([quote, source])} className="italic text-slate-800 bg-slate-50 p-2 rounded border border-slate-200 leading-relaxed">
+              &ldquo;{quote}&rdquo; {evidenceSourceLabel(source)}
+            </p>
+          ))}
         </div>
       )}
 
