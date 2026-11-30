@@ -1,576 +1,156 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ASHA Saathi - Pitch Deck</title>
-  <style>
-    :root {
-      --primary: #047857;
-      --primary-dark: #064e3b;
-      --primary-light: #ecfdf5;
-      --primary-border: #a7f3d0;
-      --text-main: #0f172a;
-      --text-muted: #475569;
-      --bg-page: #0f172a;
-      --card-bg: #ffffff;
-    }
-
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
-
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-      background: var(--bg-page);
-      color: var(--text-main);
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: 30px 10px;
-      gap: 30px;
-    }
-
-    .slide {
-      width: 1280px;
-      height: 720px;
-      background: #ffffff;
-      border-radius: 12px;
-      box-shadow: 0 20px 40px rgba(0,0,0,0.3);
-      display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      padding: 48px 56px;
-      position: relative;
-      overflow: hidden;
-    }
-
-    /* TITLE SLIDE HERO STYLING */
-    .slide-title-hero {
-      background: linear-gradient(135deg, #064e3b 0%, #047857 55%, #0f766e 100%);
-      color: #ffffff;
-      justify-content: space-between;
-    }
-
-    .slide-title-hero .hero-top {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .slide-title-hero .hero-badge {
-      font-size: 13px;
-      font-weight: 800;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: #a7f3d0;
-      background: rgba(255, 255, 255, 0.12);
-      border: 1px solid rgba(167, 243, 208, 0.35);
-      padding: 8px 18px;
-      border-radius: 9999px;
-      display: inline-block;
-    }
-
-    .slide-title-hero .hero-middle {
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      margin-top: 10px;
-    }
-
-    .slide-title-hero .main-headline {
-      font-size: 54px;
-      font-weight: 900;
-      line-height: 1.1;
-      letter-spacing: -0.02em;
-      color: #ffffff;
-    }
-
-    .slide-title-hero .main-headline span {
-      color: #6ee7b7;
-      font-weight: 700;
-      font-size: 38px;
-      margin-left: 12px;
-    }
-
-    .slide-title-hero .sub-headline {
-      font-size: 24px;
-      font-weight: 500;
-      line-height: 1.35;
-      color: #d1fae5;
-      max-width: 900px;
-    }
-
-    .hero-features {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: 16px;
-      margin-top: 24px;
-    }
-
-    .hero-feature-card {
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.18);
-      backdrop-filter: blur(8px);
-      padding: 16px 18px;
-      border-radius: 10px;
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-    }
-
-    .hero-feature-card strong {
-      font-size: 15px;
-      font-weight: 700;
-      color: #ffffff;
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-
-    .hero-feature-card span {
-      font-size: 13px;
-      color: #a7f3d0;
-      line-height: 1.35;
-    }
-
-    .slide-title-hero .slide-footer {
-      border-top: 1px solid rgba(255, 255, 255, 0.2);
-    }
-
-    .slide-title-hero .speaker-note {
-      color: #cbd5e1;
-    }
-
-    .slide-title-hero .speaker-note strong {
-      color: #f1f5f9;
-    }
-
-    .slide-title-hero .brand-tag {
-      color: #a7f3d0;
-    }
-
-    /* STANDARD SLIDE STYLING */
-    .slide-header {
-      display: flex;
-      justify-content: space-between;
-      align-items: flex-start;
-      border-bottom: 2px solid var(--primary-light);
-      padding-bottom: 18px;
-    }
-
-    .badge {
-      display: inline-block;
-      font-size: 13px;
-      font-weight: 700;
-      letter-spacing: 0.05em;
-      text-transform: uppercase;
-      color: var(--primary);
-      background: var(--primary-light);
-      border: 1px solid var(--primary-border);
-      padding: 6px 14px;
-      border-radius: 9999px;
-      margin-bottom: 8px;
-    }
-
-    .slide-title {
-      font-size: 28px;
-      font-weight: 800;
-      color: var(--primary-dark);
-      line-height: 1.25;
-    }
-
-    .slide-number {
-      font-size: 14px;
-      font-weight: 700;
-      color: #94a3b8;
-    }
-
-    .slide-body {
-      flex: 1;
-      padding: 24px 0;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      gap: 16px;
-    }
-
-    .bullet-card {
-      background: #f8fafc;
-      border-left: 4px solid var(--primary);
-      padding: 14px 20px;
-      border-radius: 0 8px 8px 0;
-    }
-
-    .bullet-card strong {
-      color: var(--primary-dark);
-      font-size: 17px;
-      display: inline-block;
-      margin-right: 6px;
-    }
-
-    .bullet-card span {
-      color: var(--text-muted);
-      font-size: 16px;
-      line-height: 1.45;
-    }
-
-    .step-grid {
-      display: grid;
-      grid-template-columns: repeat(5, 1fr);
-      gap: 14px;
-      margin-top: 10px;
-    }
-
-    .step-box {
-      background: #f8fafc;
-      border: 1px solid #e2e8f0;
-      border-top: 4px solid var(--primary);
-      padding: 16px 14px;
-      border-radius: 8px;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-    }
-
-    .step-num {
-      font-size: 12px;
-      font-weight: 800;
-      color: var(--primary);
-      text-transform: uppercase;
-    }
-
-    .step-title {
-      font-size: 15px;
-      font-weight: 700;
-      color: var(--text-main);
-    }
-
-    .step-desc {
-      font-size: 13px;
-      color: var(--text-muted);
-      line-height: 1.35;
-    }
-
-    .slide-footer {
-      border-top: 1px solid #e2e8f0;
-      padding-top: 14px;
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-    }
-
-    .speaker-note {
-      font-size: 13px;
-      color: #64748b;
-      font-style: italic;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-
-    .speaker-note strong {
-      font-style: normal;
-      color: #334155;
-    }
-
-    .brand-tag {
-      font-size: 13px;
-      font-weight: 700;
-      color: var(--primary);
-      letter-spacing: 0.05em;
-    }
-
-    /* Print settings for 16:9 PDF export */
-    @media print {
-      body {
-        background: transparent !important;
-        padding: 0 !important;
-        gap: 0 !important;
-        -webkit-print-color-adjust: exact;
-        print-color-adjust: exact;
-      }
-      .slide {
-        width: 100vw !important;
-        height: 100vh !important;
-        max-width: none !important;
-        max-height: none !important;
-        border-radius: 0 !important;
-        box-shadow: none !important;
-        page-break-after: always !important;
-        break-after: page !important;
-        padding: 40px 50px !important;
-      }
-    }
-  </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ASHA Saathi | Hackathon pitch</title>
+<style>
+:root{--paper:#f8faf6;--ink:#142b27;--green:#116451;--dark:#102f2a;--muted:#415d56;--rule:#cbdad2;--mint:#aadccb;--wash:#e5f1ea}
+*{box-sizing:border-box}
+body{margin:0;background:#dae5df;font-family:"Segoe UI",Arial,sans-serif;color:var(--ink);line-height:1.35}
+main{width:max-content;margin:24px auto}
+.slide{position:relative;width:1280px;height:720px;padding:54px 68px 72px;background:var(--paper);margin-bottom:24px}
+.dark{background:var(--dark);color:#f4fbf6}
+.brand{font-weight:750;font-size:21px;letter-spacing:.01em;color:var(--green);margin:0 0 27px}
+.dark .brand,.dark .label,.dark .number{color:var(--mint)}
+h1,h2,h3,p{margin:0}
+h1{font-size:54px;line-height:1.07;letter-spacing:-.042em;font-weight:750;max-width:1000px}
+.hero h1{font-size:70px;max-width:1030px}
+.intro{font-size:25px;color:var(--muted);max-width:1040px;margin-top:17px}
+.label{font-size:17px;font-weight:750;color:var(--green);margin-bottom:7px}
+h2{font-size:27px;line-height:1.15;letter-spacing:-.025em;margin-bottom:8px}
+p{font-size:22px}
+.dark p:not(.brand):not(.label){color:#d7e9e0}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:54px;margin-top:65px}
+.columns section{border-top:1px solid #5a8174;padding-top:16px}
+.columns p{max-width:495px;font-size:25px}
+.triad{display:grid;grid-template-columns:repeat(3,1fr);gap:34px;margin-top:76px}
+.triad section{border-top:3px solid var(--green);padding-top:17px}
+.triad p,.step p,.stack p{color:var(--muted)}
+.steps{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;margin-top:46px}
+.step{border-top:1px solid var(--rule);padding-top:13px}
+.number{color:var(--green);font-size:19px;font-weight:750;margin-bottom:11px}
+.example{margin-top:34px;background:var(--wash);border-left:4px solid var(--green);padding:16px 20px;display:grid;grid-template-columns:380px 1fr;gap:22px;align-items:center}
+.example strong{display:block;font-size:25px}
+.example p{font-size:21px}
+.benchmark h1{font-size:51px}
+.benchmark .intro{font-size:22px;margin-top:12px}
+.metrics{width:100%;border-collapse:collapse;margin-top:24px;font-size:20px;table-layout:fixed}
+.metrics th,.metrics td{padding:9px 13px;border-bottom:1px solid var(--rule);text-align:left}
+.metrics thead th{font-size:18px;color:var(--muted);font-weight:700}
+.metrics th:first-child{width:45%}
+.metrics tbody th{font-weight:650}
+.metrics tbody td:last-child{color:var(--green);background:var(--wash);font-weight:750}
+.boundary{margin-top:15px;font-size:18px;line-height:1.35}
+.boundary + .boundary{margin-top:7px}
+.stack{display:grid;grid-template-columns:1fr 30px 1fr 30px 1fr;align-items:start;gap:17px;margin-top:39px}
+.stack section{border-top:3px solid var(--green);padding-top:13px}
+.arrow{font-size:27px;color:var(--green);text-align:center}
+.mode-note{font-size:18px;color:var(--muted);margin-top:17px}
+.run{display:grid;grid-template-columns:1fr auto;gap:26px;align-items:center;margin-top:26px;padding-top:20px;border-top:1px solid var(--rule)}
+.code{font:18px Consolas,monospace;color:var(--ink);display:inline-block;background:var(--wash);padding:9px 13px;margin-bottom:8px}
+.address{font-size:17px;color:var(--muted)}
+.counts{display:flex;gap:28px;color:var(--green)}
+.counts strong{display:block;font-size:36px;line-height:1.03}
+.counts span{font-size:16px;color:var(--muted);white-space:nowrap}
+.ci{font-size:17px;color:var(--muted);margin-top:15px}
+.roadmap{display:grid;grid-template-columns:repeat(3,1fr);gap:34px;margin-top:55px}
+.roadmap section{border-top:1px solid #5a8174;padding-top:13px}
+.deferred{margin-top:33px;border-top:1px solid #5a8174;padding-top:16px;font-size:20px}
+footer{position:absolute;left:68px;right:68px;bottom:25px;border-top:1px solid var(--rule);padding-top:9px;display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:15px}
+.dark footer{border-color:#5a8174;color:#c1ded2}
+footer a{color:inherit;text-underline-offset:3px}
+@page{size:1280px 720px;margin:0}
+@media print{
+  html,body{background:transparent;margin:0;padding:0}
+  main{width:auto;margin:0}
+  .slide{margin:0;break-inside:avoid;break-after:page;print-color-adjust:exact;-webkit-print-color-adjust:exact}
+  .slide:last-child{break-after:auto}
+}
+</style>
 </head>
 <body>
-
-  <!-- TITLE SLIDE (COVER) -->
-  <div class="slide slide-title-hero">
-    <div class="hero-top">
-      <div class="hero-badge">Healthcare Technology • Frontline AI</div>
-      <div class="hero-badge">Cover Slide</div>
-    </div>
-    
-    <div class="hero-middle">
-      <h1 class="main-headline">
-        ASHA Saathi <span>(आशा साथी / ಆಶಾ ಸಾಥಿ)</span>
-      </h1>
-      <p class="sub-headline">
-        Voice-First Documentation & Follow-Up Companion for Frontline Community Health Workers
-      </p>
-
-      <div class="hero-features">
-        <div class="hero-feature-card">
-          <strong>🎙️ Multilingual Voice</strong>
-          <span>Code-mixed Hindi, Kannada & Indian English with medical acronym harmonization</span>
-        </div>
-        <div class="hero-feature-card">
-          <strong>🛡️ Worker-in-the-Loop</strong>
-          <span>Transparent tap-to-edit audit; zero silent defaults or auto-commits</span>
-        </div>
-        <div class="hero-feature-card">
-          <strong>⚙️ Dual Extraction</strong>
-          <span>Zero-cost keyless deterministic baseline + optional Groq LLM acceleration</span>
-        </div>
-        <div class="hero-feature-card">
-          <strong>📦 Single-Port Docker</strong>
-          <span>Self-contained local deployment with persistent SQLite storage</span>
-        </div>
-      </div>
-    </div>
-
-    <div class="slide-footer">
-      <div class="speaker-note">
-        <strong>Speaker Note:</strong> "Welcome. We are presenting ASHA Saathi—a voice-first mobile companion designed to give India's one million frontline community health workers their evenings back."
-      </div>
-      <div class="brand-tag">NATIONAL HEALTH MISSION ALIGNED</div>
-    </div>
+<main>
+<article class="slide dark hero">
+  <p class="brand">ASHA Saathi</p>
+  <h1>Turn visit notes into a record the worker can verify</h1>
+  <div class="columns">
+    <section><p class="label">Problem</p><p>Household visits generate measurements, service notes and dates. Transferring them into a record takes another pass through the notes.</p></section>
+    <section><p class="label">Solution</p><p>Dictate or type a visit, review the extracted fields, then confirm a record with a follow-up date.</p></section>
   </div>
-
-  <!-- SLIDE 1 -->
-  <div class="slide">
-    <div class="slide-header">
-      <div>
-        <span class="badge">Slide 1 • Problem & Solution</span>
-        <h1 class="slide-title">ASHA Saathi: Giving Community Health Workers Their Evenings Back</h1>
-      </div>
-      <div class="slide-number">01 / 06</div>
-    </div>
-    <div class="slide-body">
-      <div class="bullet-card">
-        <strong>The Field Burden:</strong>
-        <span>Over 1 million ASHA workers walk 5–10 km daily delivering frontline maternal/child care, then spend up to 3 hours every evening manually transcribing field notes into physical ledgers and portals.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>The Cognitive Drain:</strong>
-        <span>Critical follow-up dates (ANC visits, high-risk BP checks, immunization reminders) are buried across handwritten registers, creating risk of missed appointments.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Our Solution:</strong>
-        <span>A voice-first mobile documentation companion enabling workers to dictate visits in natural code-mixed speech, visually verify extracted structured fields, and hear daily follow-ups read aloud.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Worker-in-the-Loop Principle:</strong>
-        <span>AI never commits a record automatically. Every vital measurement must be explicitly reviewed, corrected if needed, and confirmed by the healthcare worker.</span>
-      </div>
-    </div>
-    <div class="slide-footer">
-      <div class="speaker-note">
-        <strong>Speaker Note:</strong> "ASHA Saathi transforms exhausting evening paperwork into a thirty-second voice verification, keeping workers focused on patients rather than registers."
-      </div>
-      <div class="brand-tag">ASHA SAATHI</div>
-    </div>
+  <footer><span>Fictional-data demo</span><span>1 / 6</span></footer>
+</article>
+<article class="slide">
+  <p class="brand">ASHA Saathi</p>
+  <h1>Built for ASHAs documenting household visits</h1>
+  <p class="intro">Accredited Social Health Activists who record visits and track maternal and child health follow-ups.</p>
+  <div class="triad">
+    <section><h2>Less re-entry</h2><p>Use a spoken or typed note as the starting point for structured fields.</p></section>
+    <section><h2>Easier review</h2><p>Check the source wording and correct values before saving.</p></section>
+    <section><h2>Clearer follow-ups</h2><p>See pending dates in history and due or overdue tasks in the daily briefing.</p></section>
   </div>
-
-  <!-- SLIDE 2 -->
-  <div class="slide">
-    <div class="slide-header">
-      <div>
-        <span class="badge">Slide 2 • Target Users & Scale</span>
-        <h1 class="slide-title">Frontline Health Ecosystem & National Scale</h1>
-      </div>
-      <div class="slide-number">02 / 06</div>
-    </div>
-    <div class="slide-body">
-      <div class="bullet-card">
-        <strong>Primary User Profile:</strong>
-        <span>Accredited Social Health Activists (ASHAs)—female community health volunteers serving ~1,000 rural residents (or ~2,500 urban residents) per worker <em>(Source: Ministry of Health and Family Welfare, GoI)</em>.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>National Scale of Opportunity:</strong>
-        <span>Over 1,000,000 active ASHA workers operating across all 28 Indian states and 8 Union Territories.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Linguistic Reality:</strong>
-        <span>Frontline workers speak regional Indian languages and frequently code-switch with English clinical acronyms (BP, ANC, PNC, IFA, kg).</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Target Adoption Metric:</strong>
-        <span>To be validated in a supervised field pilot (targeting high daily documentation completion across routine maternal and child visits).</span>
-      </div>
-    </div>
-    <div class="slide-footer">
-      <div class="speaker-note">
-        <strong>Speaker Note:</strong> "Over a million ASHA workers form the backbone of India's primary health system; our tool is tailored to their exact spoken dialect and mobile reality."
-      </div>
-      <div class="brand-tag">ASHA SAATHI</div>
-    </div>
+  <footer><span>Intended benefits to measure in a pilot</span><span>2 / 6</span></footer>
+</article>
+<article class="slide">
+  <p class="brand">ASHA Saathi</p>
+  <h1>Review the evidence before saving</h1>
+  <div class="steps">
+    <section class="step"><div class="number">01</div><h2>Capture</h2><p>Speak or type the visit note.</p></section>
+    <section class="step"><div class="number">02</div><h2>Extract</h2><p>Show verbatim excerpts and their sources when available.</p></section>
+    <section class="step"><div class="number">03</div><h2>Review</h2><p>Resolve uncertain fields and check the read-back.</p></section>
+    <section class="step"><div class="number">04</div><h2>Confirm</h2><p>Verify the beneficiary and save the visit and follow-up.</p></section>
   </div>
-
-  <!-- SLIDE 3 -->
-  <div class="slide">
-    <div class="slide-header">
-      <div>
-        <span class="badge">Slide 3 • Product Workflow</span>
-        <h1 class="slide-title">Safe, Transparent Voice-to-Record Workflow</h1>
-      </div>
-      <div class="slide-number">03 / 06</div>
-    </div>
-    <div class="slide-body">
-      <div class="step-grid">
-        <div class="step-box">
-          <div class="step-num">Step 1</div>
-          <div class="step-title">Natural Input</div>
-          <div class="step-desc">Worker speaks in Hinglish, Kannada dictation, or one-touch presets on her mobile browser.</div>
-        </div>
-        <div class="step-box">
-          <div class="step-num">Step 2</div>
-          <div class="step-title">Extraction</div>
-          <div class="step-desc">Structures narrative into fields (name, BP, weight, supplies given, follow-up date).</div>
-        </div>
-        <div class="step-box">
-          <div class="step-num">Step 3</div>
-          <div class="step-title">Audit & Edit</div>
-          <div class="step-desc">Worker verifies values on screen; tap-to-edit updates values & regenerates spoken summary.</div>
-        </div>
-        <div class="step-box">
-          <div class="step-num">Step 4</div>
-          <div class="step-title">Resolve & Save</div>
-          <div class="step-desc">Worker selects beneficiary profile or registers new one; records are never merged automatically.</div>
-        </div>
-        <div class="step-box">
-          <div class="step-num">Step 5</div>
-          <div class="step-title">History & Briefing</div>
-          <div class="step-desc">Saves to local database; daily briefings are spoken aloud via device speech synthesis.</div>
-        </div>
-      </div>
-    </div>
-    <div class="slide-footer">
-      <div class="speaker-note">
-        <strong>Speaker Note:</strong> "From spoken words to confirmed health records in under a minute, with safety checks that keep the healthcare worker firmly in control."
-      </div>
-      <div class="brand-tag">ASHA SAATHI</div>
-    </div>
+  <div class="example">
+    <div><p class="label">Fictional transcript</p><strong>“BP 118/78, BP 124/82.”</strong></div>
+    <p>The draft withholds the blood pressure. Saving stays blocked until the worker enters a valid correction.</p>
   </div>
-
-  <!-- SLIDE 4 -->
-  <div class="slide">
-    <div class="slide-header">
-      <div>
-        <span class="badge">Slide 4 • Evaluation & Traceability</span>
-        <h1 class="slide-title">Rigorous Multilingual Evaluation & Honest Boundaries</h1>
-      </div>
-      <div class="slide-number">04 / 06</div>
-    </div>
-    <div class="slide-body">
-      <div class="bullet-card">
-        <strong>40-Transcript Multilingual Benchmark:</strong>
-        <span>40 manually labeled synthetic test transcripts across 5 language variants (English, Hindi, Kannada, Hinglish, Kanglish) covering planned care, negation, and dialect edge cases.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Benchmark-Tuned Extraction Accuracy:</strong>
-        <span>100% field accuracy on tuned synthetic cases with 0 / 264 service false positives (planned services like <em>"agali baar IFA denge"</em> strictly excluded from completed care).</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Verbatim Evidence & Source Tagging:</strong>
-        <span>Extracted fields display supporting transcript excerpts and engine labels (Deterministic Rules / Groq AI). Ambiguous readings trigger clarification blockers.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Critical Honest Boundary:</strong>
-        <span>These metrics are benchmark-tuned on synthetic cases, not evaluated on unseen field data, and <em>not clinically validated</em>. Passing tests does not prove clinical safety.</span>
-      </div>
-    </div>
-    <div class="slide-footer">
-      <div class="speaker-note">
-        <strong>Speaker Note:</strong> "We tested 40 multilingual scenarios across five language variants, eliminating service false positives while remaining completely transparent that benchmark metrics are not clinical proof."
-      </div>
-      <div class="brand-tag">ASHA SAATHI</div>
-    </div>
+  <footer><span>Worker-confirmed documentation</span><span>3 / 6</span></footer>
+</article>
+<article class="slide benchmark">
+  <p class="brand">ASHA Saathi</p>
+  <h1>The same 40 synthetic cases scored higher after tuning</h1>
+  <p class="intro">Eight cases each in English, Hindi, Kannada, Hinglish and Kanglish.</p>
+  <table class="metrics">
+    <thead><tr><th scope="col">Deterministic metric</th><th scope="col">Baseline</th><th scope="col">After fixes</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Exact fields, including blanks</th><td>97.1% (466/480)</td><td>100% (480/480)</td></tr>
+      <tr><th scope="row">Correct stated fields</th><td>85.6% (83/97)</td><td>100% (97/97)</td></tr>
+      <tr><th scope="row">Exact follow-up date sets</th><td>95% (38/40)</td><td>100% (40/40)</td></tr>
+      <tr><th scope="row">Service false positives</th><td>1/264</td><td>0/264</td></tr>
+    </tbody>
+  </table>
+  <p class="boundary"><strong>Evaluation boundary.</strong> These cases informed the fixes. Unseen transcripts and real audio remain unmeasured. Clinical validation is pending.</p>
+  <p class="boundary"><strong>Safety.</strong> Server-held clarification blockers require correction and an explicit confirmed save.</p>
+  <p class="boundary"><strong>Historical Groq run.</strong> 7 of 40 responses accepted, with 33 deterministic fallbacks.</p>
+  <footer><span><a href="https://github.com/Aj041/ASHA-SAATHI/blob/main/backend/evaluation/RESULTS.md">Baseline report</a> · <a href="https://github.com/Aj041/ASHA-SAATHI/blob/main/backend/evaluation/RESULTS_AFTER.md">After-fix report</a></span><span>4 / 6</span></footer>
+</article>
+<article class="slide">
+  <p class="brand">ASHA Saathi</p>
+  <h1>Run the full demo locally without a key</h1>
+  <div class="stack">
+    <section><h2>React + Vite</h2><p>Capture and worker review</p></section><span class="arrow" aria-hidden="true">→</span>
+    <section><h2>FastAPI</h2><p>Extraction and save validation</p></section><span class="arrow" aria-hidden="true">→</span>
+    <section><h2>SQLite</h2><p>Pending drafts with transcripts and confirmed records</p></section>
   </div>
-
-  <!-- SLIDE 5 -->
-  <div class="slide">
-    <div class="slide-header">
-      <div>
-        <span class="badge">Slide 5 • Hardened Architecture & Resilience</span>
-        <h1 class="slide-title">Zero-Cost Keyless Default & Hardened Container Architecture</h1>
-      </div>
-      <div class="slide-number">05 / 06</div>
-    </div>
-    <div class="slide-body">
-      <div class="bullet-card">
-        <strong>Zero Cloud Costs:</strong>
-        <span>Local deterministic rule engine boots instantly with zero third-party API keys and zero recurring cloud inference expenses.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Hardened Container Security:</strong>
-        <span>Runs as non-root user in Docker on port 3000 with a read-only root filesystem, dropped Linux capabilities, 256 KiB request cap, and transcripts scrubbed from logs.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Transaction & Draft Resilience:</strong>
-        <span>Draft markers prevent duplicate records on concurrent submits; database transactions roll back cleanly on errors. The browser preserves session draft state locally, while temporary SQLite drafts with transcripts are cleaned up during later extraction.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Honest Post-Submission Scope:</strong>
-        <span>Authentication, PostgreSQL, true offline sync, and dedicated speech services are explicitly deferred post-hackathon.</span>
-      </div>
-    </div>
-    <div class="slide-footer">
-      <div class="speaker-note">
-        <strong>Speaker Note:</strong> "Unlike brittle cloud-only prototypes, ASHA Saathi runs keyless in a hardened Docker container, preserves drafts through connection drops, and operates completely free."
-      </div>
-      <div class="brand-tag">ASHA SAATHI</div>
-    </div>
+  <p class="mode-note">Deterministic extraction is the default. Optional Groq sends the transcript to the provider. Use fictional data only.</p>
+  <div class="run">
+    <div><code class="code">docker compose up --build -d --wait</code><p class="address">Open http://127.0.0.1:3000</p></div>
+    <div class="counts"><div><strong>90</strong><span>backend tests passed</span></div><div><strong>70</strong><span>frontend tests passed</span></div></div>
   </div>
-
-  <!-- SLIDE 6 -->
-  <div class="slide">
-    <div class="slide-header">
-      <div>
-        <span class="badge">Slide 6 • Pilot Roadmap</span>
-        <h1 class="slide-title">Supervised Pilot Roadmap & Measured Outcomes</h1>
-      </div>
-      <div class="slide-number">06 / 06</div>
-    </div>
-    <div class="slide-body">
-      <div class="bullet-card">
-        <strong>Phase 1 Pilot Scope:</strong>
-        <span>Supervised 4-week field pilot with 15–20 ASHA workers in a selected primary healthcare center (PHC) catchment area in coordination with local supervisors.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Measured Pilot Metrics:</strong>
-        <span>Visit completion rate (&ge; 90% without abandonment), measurement correction frequency (tracking accuracy), and follow-up completion rate.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Hard Clinical Boundary:</strong>
-        <span>Non-clinical documentation tool only; does not provide diagnostic advice, clinical triage, or replace certified medical personnel.</span>
-      </div>
-      <div class="bullet-card">
-        <strong>Future Scope:</strong>
-        <span>Formal interoperability with Ayushman Bharat Digital Mission (ABDM) and provincial health portals following validated pilot results.</span>
-      </div>
-    </div>
-    <div class="slide-footer">
-      <div class="speaker-note">
-        <strong>Speaker Note:</strong> "We validate before we scale: measuring real usability and clerical relief in a supervised pilot before any state-level integration."
-      </div>
-      <div class="brand-tag">ASHA SAATHI</div>
-    </div>
+  <p class="ci">CI runs both suites, the production build, OpenAPI snapshot checks and a keyless Docker smoke test.</p>
+  <footer><span><a href="https://github.com/Aj041/ASHA-SAATHI#start-with-docker">Setup guide</a> · <a href="https://github.com/Aj041/ASHA-SAATHI/blob/main/.github/workflows/ci.yml">CI workflow</a></span><span>5 / 6</span></footer>
+</article>
+<article class="slide dark">
+  <p class="brand">ASHA Saathi</p>
+  <h1>Validate the workflow before field use</h1>
+  <div class="roadmap">
+    <section><div class="number">01</div><h2>Test unseen cases</h2><p>Freeze new labels before testing. Use real speech only under an approved evaluation protocol.</p></section>
+    <section><div class="number">02</div><h2>Run a supervised simulation</h2><p>Use fictional visits to measure time to save, correction burden and follow-up task completion.</p></section>
+    <section><div class="number">03</div><h2>Set the field-pilot gates</h2><p>Require privacy and security review, identity and role-based access, and a consent and retention process before using real records.</p></section>
   </div>
-
+  <p class="deferred"><strong>Deferred:</strong> Offline sync, production access controls and health-registry integration.</p>
+  <footer><span>Proposed pilot roadmap</span><span>6 / 6</span></footer>
+</article>
+</main>
 </body>
 </html>

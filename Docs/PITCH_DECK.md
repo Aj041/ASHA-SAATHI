@@ -1,109 +1,83 @@
-# ASHA Saathi: Hackathon Pitch Deck (6 Slides)
+# ASHA Saathi | Hackathon pitch
 
-> **Document Purpose:** Presentation script and slide content for the final hackathon pitch.  
-> **Formatting:** Exactly 6 core presentation slides plus 1 Title cover slide. Each slide contains an exact Title, concise bullet points, and an explicit one-line Speaker Note.  
-> **Honesty & Verification Constraints:** Distinguishes benchmark-tuned synthetic extraction metrics from real-world clinical performance. Zero invented partnerships or diagnostic claims.
+Six slides. Use fictional data in the demo.
 
----
+## 1. Problem and solution
 
-## Title Slide: Cover
+**Turn visit notes into a record the worker can verify.**
 
-### Title: ASHA Saathi (आशा साथी / ಆಶಾ ಸಾಥಿ)
-**Subtitle:** Voice-First Mobile Documentation & Follow-Up Companion for Frontline Community Health Workers
+Household visits generate measurements, service notes and follow-up dates. Transferring those details into a structured record takes another pass through the notes.
 
-- **The Mission:** Giving India's 1,000,000+ ASHA workers their evenings back by replacing hours of manual register transcription with a 30-second verified voice record.
-- **Linguistic Reality:** Code-mixed Hinglish, Kanglish, Kannada, Hindi, and Indian English with clinical acronym standardization (BP, ANC, PNC, IFA, kg).
-- **Core Principle:** Worker-in-the-loop oversight. AI never commits records automatically; every vital measurement displays verbatim transcript evidence and requires worker review.
-- **Pragmatic Architecture:** Hardened single-port Docker container on port 3000, zero cloud API keys required, local SQLite persistence, and instant keyless startup.
+ASHA Saathi lets a worker dictate or type a visit, review extracted fields and confirm a record with a follow-up date.
 
-> **Speaker Note:** "Welcome. We are presenting ASHA Saathi—a voice-first mobile companion designed to give India's one million frontline community health workers their evenings back."
+*Speaker note:* Show one fictional visit. The product supports documentation and follow-up tracking.
 
----
+## 2. Target users and intended impact
 
-## Slide 1: Problem & Solution
+**Built for ASHAs documenting household visits.**
 
-### Title: The Frontline Burden: Paper Registers vs. Patient Care
+- **Less re-entry.** Use a spoken or typed note as the starting point for structured fields.
+- **Easier review.** Check the source wording and correct values before saving.
+- **Clearer follow-ups.** See pending dates in history and due or overdue tasks in the daily briefing.
 
-- **The Field Burden:** Over 1 million ASHAs walk 5–10 kilometers daily delivering maternal and child healthcare, but spend up to 3 hours every evening manually transcribing field notes into physical ledgers and portals.
-- **The Cognitive Drain:** Critical follow-up dates (ANC checkups, high-risk hypertension, child vaccinations) are buried across paper diaries, leading to missed appointments.
-- **Our Solution:** A voice-first mobile companion where ASHAs dictate visits in natural code-mixed speech, review structured vitals supported by verbatim transcript evidence, and receive spoken daily briefings.
-- **Safety by Design:** Zero automated database commits; missing values show as "Not stated" (never defaulted or zero); planned care is never marked as completed care.
+*Speaker note:* These are intended benefits. Time saved and worker usability are pilot measures, not observed outcomes.
 
-> **Speaker Note:** "ASHA Saathi transforms exhausting evening paperwork into a thirty-second voice verification, ensuring frontline workers spend less time with paperwork and more time with patients."
+## 3. Product workflow and innovation
 
----
+**Review the evidence before saving.**
 
-## Slide 2: Target Users & Operational Scale
+1. **Capture** a visit by voice or text.
+2. **Extract** a draft and show verbatim excerpts and their sources when available.
+3. **Review** missing and uncertain fields, correct values, and check the read-back.
+4. **Confirm** the beneficiary and save the visit and follow-up.
 
-### Title: Frontline Health Ecosystem & National Scale
+**Fictional example:** “BP 118/78, BP 124/82.” The draft withholds the blood pressure and blocks saving until the worker enters a valid correction.
 
-- **Primary User:** Accredited Social Health Activists (ASHAs)—female community health volunteers serving ~1,000 rural residents (or ~2,500 urban residents) per worker *(Source: National Health Mission, MoHFW)*.
-- **National Scale:** Over 1,000,000 active ASHAs operating across 28 states and 8 Union Territories across India.
-- **Spoken Reality:** ASHAs naturally code-switch between regional languages (Hindi, Kannada) and English clinical acronyms (BP, IFA, ANC, PNC).
-- **Mobile Hardware Constraints:** Workers use budget Android smartphones with variable connectivity, necessitating lightweight web interfaces and small bundle sizes.
-- **Adoption Goal:** Active daily documentation across routine household visits validated through supervised field pilots.
+*Speaker note:* A quote supports review. The worker still decides what to confirm.
 
-> **Speaker Note:** "Over a million ASHA workers form the backbone of India's healthcare system; our tool is tailored specifically to their spoken dialect and mobile reality."
+## 4. Extraction benchmark and safety
 
----
+**The same 40 synthetic cases scored higher after tuning.**
 
-## Slide 3: Product Workflow & Safety Safeguards
+Eight cases each in English, Hindi, Kannada, Hinglish and Kanglish.
 
-### Title: Traceable Voice-to-Record Workflow
+| Deterministic metric | Baseline | After fixes |
+| --- | ---: | ---: |
+| Exact fields, including blanks | 97.1% (466/480) | 100% (480/480) |
+| Correct stated fields | 85.6% (83/97) | 100% (97/97) |
+| Exact follow-up date sets | 95% (38/40) | 100% (40/40) |
+| Service false positives | 1/264 | 0/264 |
 
-1. **Natural Input:** Worker speaks in code-mixed Hinglish/Kanglish, or selects one-touch mobile presets. A dedicated meter monitors microphone activity.
-2. **Deterministic & AI Extraction:** Structured into standard clinical fields (Beneficiary, ANC/PNC type, Blood Pressure, Weight, Supplies, Follow-up Date).
-3. **Traceable Evidence & Badges:** Every extracted field displays the verbatim supporting transcript quote and extraction engine tag (`⚙️ Deterministic Rules` / `🤖 Groq AI`).
-4. **Safety Clarification Blockers:** Contradictory readings (e.g. *"BP 120/80 ... actually 130/85"*) halt saving until the worker reviews or clarifies. Planned and negated care are strictly excluded from completed services.
-5. **Worker Audit Trail:** Tapping any field enables instant correction (e.g. `54 kg` $\rightarrow$ `56 kg`), updates the spoken read-back summary, and logs a `✏️ Corrected by worker` badge.
+**Evaluation boundary:** The same cases informed the fixes. Performance on unseen transcripts and real audio remains unmeasured. Clinical validation is pending.
 
-> **Speaker Note:** "From spoken words to confirmed records in under a minute, with verbatim transcript evidence and clarification blockers that keep the healthcare worker firmly in control."
+**Safety:** Server-held clarification blockers require correction and an explicit confirmed save.
 
----
+*Speaker note:* In the historical optional Groq run, the pipeline accepted 7 of 40 responses and fell back to deterministic extraction for 33. See the [baseline](../backend/evaluation/RESULTS.md) and [after-fix report](../backend/evaluation/RESULTS_AFTER.md).
 
-## Slide 4: Multilingual Benchmark Evaluation
+## 5. Technical architecture and reproducibility
 
-### Title: Rigorous Multilingual Evaluation & Honest Boundaries
+**Run the full demo locally without a key.**
 
-- **Evaluation Benchmark:** 40 manually labeled synthetic test transcripts—8 each in English, Hindi, Kannada, Hinglish, and Kanglish—testing complex edge cases (planned care, negation, spoken corrections, date rollovers).
-- **Benchmark-Tuned Extraction Results:**
-  - *Overall Field Accuracy:* 97.1% $\rightarrow$ **100%** (post-fix deterministic engine).
-  - *Stated-Field Accuracy:* 85.6% $\rightarrow$ **100%**.
-  - *Follow-up Date Accuracy:* 95.0% $\rightarrow$ **100%**.
-  - *Service False Positives:* **0 / 264** (0% false positives; planned services like *"agali baar IFA denge"* never marked as given).
-- **Optional Groq LLM Inference:** Tested on the benchmark suite; 7/40 responses accepted while remaining fell back to deterministic rules due to rate limits or schema validation.
-- **Critical Honest Limitation:** These results are **benchmark-tuned on synthetic cases**, not evaluated on unseen field data, and **not clinically validated**. Passing unit tests does not establish clinical safety.
+**React and Vite → FastAPI → SQLite.** The browser handles capture and review. FastAPI extracts and validates drafts. SQLite stores pending drafts with transcripts and confirmed records.
 
-> **Speaker Note:** "We tested 40 multilingual scenarios across five language variants, eliminating service false positives while remaining completely transparent that benchmark metrics are not clinical proof."
+Deterministic extraction is the default. Optional Groq sends the transcript to the provider. Use fictional data only.
 
----
+```sh
+docker compose up --build -d --wait
+```
 
-## Slide 5: Hardened Architecture, Privacy & Resilience
+Open `http://127.0.0.1:3000`. Verified **90 backend tests** and **70 frontend tests**. CI checks both suites, the production build, OpenAPI snapshots and a keyless Docker smoke test.
 
-### Title: Zero-Cost Keyless Default & Hardened Container Architecture
+*Speaker note:* The demo runs from a fresh clone with Docker Compose. See the [setup guide](../README.md) and [CI workflow](../.github/workflows/ci.yml).
 
-- **Zero Cloud Costs:** Local deterministic rule engine boots instantly with zero third-party API keys and zero recurring cloud inference expenses.
-- **Container Hardening:** Runs as a non-root user in a single Docker container on port 3000 with a read-only root filesystem, dropped Linux capabilities, and 256 KiB request-size limits.
-- **Privacy & Secret Protection:** Transcripts and credentials are removed from logs and validation error messages; dotfile access is blocked; Git history audited clean of secrets.
-- **Transaction & Draft Resilience:** Draft markers prevent duplicate records on concurrent submits or double-taps; database transactions roll back cleanly on errors. The browser preserves session draft state locally, while temporary SQLite drafts with transcripts are cleaned up during later extraction.
-- **Honest Post-Submission Scope:** Authentication, PostgreSQL, true offline sync, and dedicated speech services are explicitly deferred post-hackathon.
+## 6. Future scope and pilot roadmap
 
-> **Speaker Note:** "Unlike fragile cloud-dependent prototypes, ASHA Saathi runs keyless in a hardened Docker container, preserves drafts through network drops, and costs nothing to operate."
+**Validate the workflow before field use.**
 
----
+1. **Measure on unseen cases.** Freeze new labels before testing. Include real speech only under an approved evaluation protocol.
+2. **Run a supervised simulation.** Use fictional scenarios to measure time to a confirmed save, correction burden and follow-up task completion.
+3. **Set the field-pilot gates.** Require privacy and security review, identity and role-based access, and a defined consent and retention process before using real records.
 
-## Slide 6: Supervised Pilot Roadmap & Measurable Impact
+**Deferred:** Offline sync, production access controls and health-registry integration.
 
-### Title: Supervised Field Pilot Roadmap & Measurable Impact
-
-- **Phase 1 Pilot Deployment:** 4-week supervised field pilot with 15–20 ASHA workers in a primary healthcare center (PHC) catchment area in collaboration with local medical officers.
-- **Measurable Pilot KPIs:**
-  - *Clerical Time Savings:* Target 60–75% reduction in evening documentation time.
-  - *Visit Completion Rate:* Target $\ge 90\%$ verified visits without workflow abandonment.
-  - *Worker Verification & Correction Rate:* Measuring field accuracy of blood pressure and weight adjustments.
-  - *Follow-up Adherence:* Percentage of scheduled ANC/immunization visits completed on time.
-  - *Worker Usability Score:* Standard System Usability Scale (SUS target $\ge 80$).
-- **Strict Clinical Boundary:** Non-clinical documentation companion only; does not provide diagnostic advice, triage decisions, or replace trained medical staff.
-- **Future ABDM Roadmap:** Post-pilot integration with Ayushman Bharat Digital Mission (ABDM) and national reproductive child health (RCH) portals.
-
-> **Speaker Note:** "We validate before we scale: measuring real clerical relief and worker usability in a supervised clinical pilot before any state-level integration. Thank you."
+*Speaker note:* The next milestone is a supervised workflow evaluation with clear measures and an explicit go/no-go decision.
