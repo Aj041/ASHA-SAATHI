@@ -201,3 +201,6 @@ backend/data/
 
 .DS_Store
 Thumbs.db
+
+# Local documentation
+Docs/
